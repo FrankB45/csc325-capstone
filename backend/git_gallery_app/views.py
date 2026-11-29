@@ -36,6 +36,7 @@ from django.http import FileResponse, Http404
 from .services.comparisons import ( ComparisonRetryError, get_or_create_comparison, retry_comparison, )
 
 from .services.llm import ComparisonRequestError
+from .services.grouping import build_commit_grouping
 
 logger = logging.getLogger(__name__)
 
@@ -329,6 +330,26 @@ def create_comparison(request, job_id):
         ComparisonSerializer(comparison).data,
         status=202 if pending else 200,
     )
+
+
+@api_view(["POST"])
+def create_commit_grouping(request, job_id):
+    try:
+        job = Job.objects.get(pk=ObjectId(job_id))
+    except (InvalidId, Job.DoesNotExist):
+        return Response({"error": "Job not found."}, status=404)
+
+    try:
+        grouping = build_commit_grouping(job)
+    except ComparisonRequestError as error:
+        return Response(
+            {"error": str(error), "code": error.code},
+            status=400,
+        )
+    except (requests.RequestException, ValueError) as error:
+        return _github_error(error)
+
+    return Response(grouping)
 
 
 @api_view(["GET"])

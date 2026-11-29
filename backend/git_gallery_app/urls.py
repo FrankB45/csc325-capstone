@@ -14,6 +14,7 @@ from .views import (
     create_comparison,
     get_comparison,
     retry_comparison_view, 
+    create_commit_grouping,
     )
 
 urlpatterns = [
@@ -39,6 +40,11 @@ urlpatterns = [
         create_comparison,
         name="create-comparison",
     ),
+        path(
+            "jobs/<str:job_id>/groups/",
+            create_commit_grouping,
+            name="create-commit-grouping",
+        ),
     path(
         "comparisons/<str:comparison_id>/",
         get_comparison,

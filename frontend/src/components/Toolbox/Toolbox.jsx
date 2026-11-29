@@ -51,7 +51,87 @@ function Findings({ result }) {
   );
 }
 
-function PairTools({ jobId, pagePath, pair, reason, open, setOpen }) {
+function GroupingResults({ groups, onSelectCommit }) {
+  return (
+    <section className={styles.groupingResults} aria-label="AI commit groups" aria-live="polite">
+      <h2>AI commit groups</h2>
+      <div className={styles.groupingList}>
+        {groups.map((group) => {
+          const messages = [...new Set(
+            group.members.map((member) => member.message).filter(Boolean),
+          )];
+          const websiteFiles = [...new Set(
+            group.members.flatMap((member) => member.website_files),
+          )];
+
+          return (
+            <article className={styles.groupCard} key={group.members[0].sha}>
+              <h3>{group.title}</h3>
+              <p>{group.explanation}</p>
+              {group.likely_ui_milestone && (
+                <p className={styles.milestone}>
+                  Likely UI milestone — screenshot verification recommended
+                </p>
+              )}
+              {messages.length > 0 && (
+                <div>
+                  <h4>Supporting commit messages</h4>
+                  <ul>
+                    {messages.map((message) => <li key={message}>{message}</li>)}
+                  </ul>
+                </div>
+              )}
+              {websiteFiles.length > 0 && (
+                <div>
+                  <h4>Changed website files</h4>
+                  <ul>
+                    {websiteFiles.map((path) => <li key={path}><code>{path}</code></li>)}
+                  </ul>
+                </div>
+              )}
+              {group.likely_ui_milestone && (
+                <p>
+                  <strong>Visual significance to verify with screenshots:</strong>{" "}
+                  {group.visual_significance}
+                </p>
+              )}
+              <h4>Member commits</h4>
+              <ol>
+                {group.members.map((member) => (
+                  <li key={member.sha}>
+                    <button
+                      type="button"
+                      className={styles.groupMember}
+                      onClick={() => onSelectCommit(member.sha)}
+                      aria-label={`Select commit ${member.sha.slice(0, 7)}: ${member.message}`}
+                    >
+                      <code>{member.sha.slice(0, 7)}</code>
+                      <span>{member.message || "No commit message"}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function PairTools({
+  jobId,
+  pagePath,
+  pair,
+  reason,
+  open,
+  setOpen,
+  mode,
+  grouping,
+  onGroupCommits,
+  onSelectCommit,
+  canGroupCommits,
+}) {
   const { record, busy, compare } = useCommitComparison();
   const panelId = useId();
   const heading = useRef(null);
@@ -89,8 +169,31 @@ function PairTools({ jobId, pagePath, pair, reason, open, setOpen }) {
             <span aria-hidden="true">✨</span> Compare these two commits
           </button>
           {hint && <p id={`${panelId}-hint`} className={styles.hint}>{hint}</p>}
+          {mode === "standard" && (
+            <>
+              <button
+                type="button"
+                className={styles.tool}
+                disabled={!canGroupCommits || grouping?.status === "loading"}
+                onClick={onGroupCommits}
+              >
+                <span aria-hidden="true">✨</span>
+                {grouping?.status === "loading" ? "Grouping commits…" : "Group commits with AI"}
+              </button>
+              {grouping?.status === "error" && (
+                <p className={styles.hint} role="alert">{grouping.message}</p>
+              )}
+            </>
+          )}
         </div>
       </aside>
+
+      {mode === "standard" && grouping?.status === "complete" && (
+        <GroupingResults
+          groups={grouping.groups}
+          onSelectCommit={onSelectCommit}
+        />
+      )}
 
       {record && (
         <section
@@ -126,7 +229,15 @@ function PairTools({ jobId, pagePath, pair, reason, open, setOpen }) {
   );
 }
 
-export default function Toolbox({ jobId, pagePath, mode, commits }) {
+export default function Toolbox({
+  jobId,
+  pagePath,
+  mode,
+  commits,
+  grouping,
+  onGroupCommits,
+  onSelectCommit,
+}) {
   const [open, setOpen] = useState(false);
 
   // The backend uses the lower capture position as "before", even if picked second.
@@ -143,6 +254,11 @@ export default function Toolbox({ jobId, pagePath, mode, commits }) {
       reason={reason}
       open={open}
       setOpen={setOpen}
+      mode={mode}
+      grouping={grouping}
+      onGroupCommits={onGroupCommits}
+      onSelectCommit={onSelectCommit}
+      canGroupCommits={commits.some(Boolean)}
     />
   );
 }

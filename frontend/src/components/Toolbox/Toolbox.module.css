@@ -70,6 +70,18 @@
 .observations h3 { margin-bottom: 4px; font-size: 16px; }
 .observations code { font-family: var(--font-mono); font-size: 0.9em; }
 .meta { margin: 4px 0 16px; }
+.groupingResults { margin: 24px 0 64px; color: var(--color-navy); }
+.groupingList { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; margin-top: 12px; }
+.groupCard { padding: 16px; border: 1px solid var(--color-lightgray); border-radius: var(--radius-lg); background: var(--color-surface); overflow-wrap: anywhere; }
+.groupCard h3 { margin: 0 0 8px; font-size: 20px; }
+.groupCard h4 { margin: 14px 0 6px; font-size: 15px; }
+.groupCard p { margin: 8px 0; }
+.groupCard ul,
+.groupCard ol { margin: 6px 0 0; padding-left: 22px; }
+.milestone { font-weight: 700; }
+.groupMember { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.groupMember:hover span,
+.groupMember:focus-visible span { text-decoration: underline; }
 .changes { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .changes li { padding-top: 12px; border-top: 1px solid var(--color-lightgray); }
 .changes p { margin: 4px 0; }
