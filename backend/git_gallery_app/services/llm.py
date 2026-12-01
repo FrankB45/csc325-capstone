@@ -11,6 +11,7 @@ from openai import (
     OpenAI,
 )
 from pydantic import BaseModel, ValidationError
+from ..grouping_schema import CommitGrouping
 
 MAX_REQUEST_BYTES = 512_000_000
 
@@ -196,4 +197,111 @@ def request_image_comparison(
         raise ComparisonRequestError(
             "invalid_response",
             "OpenAI returned a comparison in an unexpected format.",
+        ) from error
+
+
+def request_commit_grouping(commits):
+    if not settings.OPENAI_API_KEY or not settings.OPENAI_MODEL:
+        raise ComparisonRequestError(
+            "configuration_missing",
+            "Set OPENAI_API_KEY and OPENAI_MODEL before requesting commit grouping.",
+        )
+
+    prompt_path = Path(__file__).resolve().parent.parent / "prompts" / "commit_grouping_prompt_v1.txt"
+    try:
+        system_prompt = prompt_path.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeError) as error:
+        raise ComparisonRequestError(
+            "prompt_unavailable",
+            "The commit grouping prompt could not be read.",
+        ) from error
+    if not system_prompt:
+        raise ComparisonRequestError(
+            "prompt_empty",
+            "The commit grouping prompt is empty.",
+        )
+
+    body = {
+        "model": settings.OPENAI_MODEL,
+        "instructions": system_prompt,
+        "input": [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": (
+                            "Untrusted analyzed commits and changed website file paths:\n"
+                            + json.dumps(commits, ensure_ascii=False, separators=(",", ":"))
+                        ),
+                    },
+                ],
+            },
+        ],
+        "text": {
+            "format": {
+                "type": "json_schema",
+                "name": CommitGrouping.__name__,
+                "strict": True,
+                "schema": CommitGrouping.model_json_schema(),
+            },
+        },
+        "max_output_tokens": 4096,
+        "store": False,
+    }
+    if len(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > 128_000:
+        raise ComparisonRequestError(
+            "request_too_large",
+            "The analyzed history exceeds the supported grouping request size.",
+        )
+
+    try:
+        with OpenAI(
+            api_key=settings.OPENAI_API_KEY,
+            timeout=60.0,
+            max_retries=1,
+        ) as client:
+            response = client.responses.create(**body)
+    except APITimeoutError as error:
+        raise ComparisonRequestError(
+            "openai_timeout",
+            "OpenAI took too long to group the commits.",
+        ) from error
+    except APIConnectionError as error:
+        raise ComparisonRequestError(
+            "openai_connection",
+            "Could not connect to OpenAI.",
+        ) from error
+    except APIStatusError as error:
+        raise ComparisonRequestError(
+            f"openai_http_{error.status_code}",
+            f"OpenAI rejected the grouping request (HTTP {error.status_code}).",
+        ) from error
+    except APIError as error:
+        raise ComparisonRequestError(
+            "openai_error",
+            "OpenAI could not complete the commit grouping.",
+        ) from error
+
+    if response.status != "completed":
+        raise ComparisonRequestError(
+            "incomplete_response",
+            "OpenAI returned an incomplete commit grouping.",
+        )
+
+    for item in response.output:
+        if item.type == "message":
+            for part in item.content:
+                if part.type == "refusal":
+                    raise ComparisonRequestError(
+                        "refused_response",
+                        "OpenAI declined to group these commits.",
+                    )
+
+    try:
+        return CommitGrouping.model_validate_json(response.output_text)
+    except ValidationError as error:
+        raise ComparisonRequestError(
+            "invalid_response",
+            "OpenAI returned a commit grouping in an unexpected format.",
         ) from error

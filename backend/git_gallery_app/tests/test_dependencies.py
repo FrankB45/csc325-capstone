@@ -17,6 +17,10 @@ from ..services.dependencies import (
 
 class RepositoryDependencyTests(TestCase):
     def setUp(self):
+        github_token_patch = patch.dict("os.environ", {"GITHUB_TOKEN": ""})
+        github_token_patch.start()
+        self.addCleanup(github_token_patch.stop)
+
         self.repo_url = "https://github.com/example/site"
         self.tree_sha = "a" * 40
         self.homepage_sha = "b" * 40

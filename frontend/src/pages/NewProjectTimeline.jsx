@@ -382,7 +382,9 @@ const selectedPage =
   const syncRequestRef = useRef(null);
   const pageSwitchRequestRef = useRef(null);
   const updateCheckRef = useRef(null);
+  const groupingRequestRef = useRef(null);
   const modeRowRef = useRef(null);
+  const [commitGrouping, setCommitGrouping] = useState(null);
 
   // Leaving the page stops waiting for replies. It never cancels an update the server accepted.
   useEffect(() => () => {
@@ -392,6 +394,8 @@ const selectedPage =
     pageSwitchRequestRef.current = null;
     updateCheckRef.current?.abort();
     updateCheckRef.current = null;
+    groupingRequestRef.current?.abort();
+    groupingRequestRef.current = null;
   }, []);
 
   // Sync Updates is paused while any analysis or update is processing, or while an
@@ -458,6 +462,74 @@ const selectedPage =
       return next;
     });
     setActiveSlot(null);
+  }
+
+  async function handleGroupCommits() {
+    if (groupingRequestRef.current || !commits.length) return;
+
+    const controller = new AbortController();
+    groupingRequestRef.current = controller;
+    setCommitGrouping({ status: "loading" });
+
+    try {
+      const response = await fetch(
+        `/api/jobs/${encodeURIComponent(analysis.job_id)}/groups/`,
+        { method: "POST", signal: controller.signal },
+      );
+      const data = await response.json().catch(() => null);
+      if (controller.signal.aborted) return;
+
+      if (!response.ok) {
+        throw new Error(
+          data?.error || data?.detail ||
+          `Commit grouping service unavailable (HTTP ${response.status}).`,
+        );
+      }
+
+      const groups = data?.groups;
+      const validGroups = Array.isArray(groups) && groups.length > 0 && groups.every((group) =>
+        group !== null &&
+        typeof group === "object" &&
+        typeof group.title === "string" &&
+        group.title.length > 0 &&
+        typeof group.explanation === "string" &&
+        group.explanation.length > 0 &&
+        typeof group.likely_ui_milestone === "boolean" &&
+        typeof group.visual_significance === "string" &&
+        Array.isArray(group.members) &&
+        group.members.length > 0 &&
+        (!group.likely_ui_milestone || group.visual_significance.trim().length > 0) &&
+        group.members.every((member) =>
+          member !== null &&
+          typeof member === "object" &&
+          typeof member.sha === "string" &&
+          typeof member.message === "string" &&
+          Array.isArray(member.website_files) &&
+          member.website_files.every((path) => typeof path === "string")
+        )
+      );
+      const groupedShas = validGroups
+        ? groups.flatMap((group) => group.members.map((member) => member.sha))
+        : [];
+      if (
+        !validGroups ||
+        groupedShas.length !== commits.length ||
+        groupedShas.some((sha, index) => sha !== commits[index].sha)
+      ) {
+        throw new Error("The grouping service returned incomplete or out-of-order commit groups.");
+      }
+
+      setCommitGrouping({ status: "complete", groups });
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setCommitGrouping({
+          status: "error",
+          message: error.message || "Could not group these commits.",
+        });
+      }
+    } finally {
+      if (groupingRequestRef.current === controller) groupingRequestRef.current = null;
+    }
   }
 
   const closeDownloadDialog = useCallback(() => setDownloadDialogOpen(false), []);
@@ -869,6 +941,9 @@ const selectedPage =
           pagePath={analysis.page_path}
           mode={mode}
           commits={compareSlotCommits}
+          grouping={commitGrouping}
+          onGroupCommits={handleGroupCommits}
+          onSelectCommit={handleSelect}
         />
       </div>
     </PageLayout>

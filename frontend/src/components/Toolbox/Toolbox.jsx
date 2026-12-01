@@ -1,11 +1,9 @@
 import { useId, useRef, useState } from "react";
 import { useCommitComparison } from "../../hooks/useCommitComparison.js";
+import DownloadButton from "../DownloadButton/DownloadButton.jsx";
 import styles from "./Toolbox.module.css";
 
-//Disables the compare functionality and gives a good reason back
-function disabledReason(mode, pair) {
-  if (mode !== "compare") return "Switch to Compare mode to use this tool.";
-
+function disabledReason(pair) {
   if (pair.length !== 2 || pair[0].position === pair[1].position) {
     return "Select two different commits on the timeline.";
   }
@@ -20,23 +18,46 @@ function disabledReason(mode, pair) {
 
   return "";
 }
-// Really simple way to display the findings... We will need to discuss how we are actually
-// going to display these, but for now this works
-function Findings({ result }) {
+function Findings({ result, format }) {
   return (
     <>
       {result.changes.length > 0 ? (
-        <ul className={styles.changes}>
-          {result.changes.map(({ element, location, description, file_path }, i) => (
-            <li key={i}>
-              {(element || location) && (
-                <strong>{[element, location].filter(Boolean).join(" · ")}</strong>
-              )}
-              <p>{description}</p>
-              {file_path && <code>{file_path}</code>}
-            </li>
-          ))}
-        </ul>
+        format === "table" ? (
+          <div className={styles.tableWrap}>
+            <table className={styles.comparisonTable}>
+              <thead>
+                <tr>
+                  <th scope="col">Element</th>
+                  <th scope="col">Location</th>
+                  <th scope="col">Description</th>
+                  <th scope="col">File</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.changes.map(({ element, location, description, file_path }, i) => (
+                  <tr key={i}>
+                    <td>{element || "—"}</td>
+                    <td>{location || "—"}</td>
+                    <td>{description}</td>
+                    <td>{file_path ? <code>{file_path}</code> : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className={styles.paragraphs}>
+            {result.changes.map(({ element, location, description, file_path }, i) => (
+              <article key={i}>
+                {(element || location) && (
+                  <p><strong>{[element, location].filter(Boolean).join(" · ")}</strong></p>
+                )}
+                <p>{description}</p>
+                {file_path && <p><code>{file_path}</code></p>}
+              </article>
+            ))}
+          </div>
+        )
       ) : <p>No visible changes were reported.</p>}
 
       {result.limitations.length > 0 && (
@@ -51,34 +72,124 @@ function Findings({ result }) {
   );
 }
 
-function PairTools({ jobId, pagePath, pair, reason, open, setOpen }) {
+function GroupingResults({ groups, onSelectCommit, onDownload, downloadError }) {
+  return (
+    <section className={styles.groupingResults} aria-label="AI commit groups" aria-live="polite">
+      <div className={styles.resultTitle}>
+        <h2>AI commit groups</h2>
+        <DownloadButton
+          label="Download commit groups as a Word document"
+          onClick={onDownload}
+          className={styles.resultDownload}
+        />
+      </div>
+      {downloadError && <p className={styles.downloadError} role="alert">{downloadError}</p>}
+      <div className={styles.groupingList}>
+        {groups.map((group) => {
+          const messages = [...new Set(
+            group.members.map((member) => member.message).filter(Boolean),
+          )];
+          const websiteFiles = [...new Set(
+            group.members.flatMap((member) => member.website_files),
+          )];
+
+          return (
+            <article className={styles.groupCard} key={group.members[0].sha}>
+              <h3>{group.title}</h3>
+              <p>{group.explanation}</p>
+              {group.likely_ui_milestone && (
+                <p className={styles.milestone}>
+                  Likely UI milestone — screenshot verification recommended
+                </p>
+              )}
+              {messages.length > 0 && (
+                <div>
+                  <h4>Supporting commit messages</h4>
+                  <ul>
+                    {messages.map((message) => <li key={message}>{message}</li>)}
+                  </ul>
+                </div>
+              )}
+              {websiteFiles.length > 0 && (
+                <div>
+                  <h4>Changed website files</h4>
+                  <ul>
+                    {websiteFiles.map((path) => <li key={path}><code>{path}</code></li>)}
+                  </ul>
+                </div>
+              )}
+              {group.likely_ui_milestone && (
+                <p>
+                  <strong>Visual significance to verify with screenshots:</strong>{" "}
+                  {group.visual_significance}
+                </p>
+              )}
+              <h4>Member commits</h4>
+              <ol>
+                {group.members.map((member) => (
+                  <li key={member.sha}>
+                    <button
+                      type="button"
+                      className={styles.groupMember}
+                      onClick={() => onSelectCommit(member.sha)}
+                      aria-label={`Select commit ${member.sha.slice(0, 7)}: ${member.message}`}
+                    >
+                      <code>{member.sha.slice(0, 7)}</code>
+                      <span>{member.message || "No commit message"}</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function PairTools({
+  jobId,
+  pagePath,
+  pair,
+  reason,
+  mode,
+  grouping,
+  onGroupCommits,
+  onSelectCommit,
+  canGroupCommits,
+  format,
+  setFormat,
+}) {
   const { record, busy, compare } = useCommitComparison();
   const panelId = useId();
   const heading = useRef(null);
+  const [downloadError, setDownloadError] = useState("");
   const hint = reason || (busy ? "A comparison is in progress." : "");
 
   function run() {
     if (hint) return;
 
     compare(jobId, pair[0].position, pair[1].position);
-    setOpen(false);
     requestAnimationFrame(() => heading.current?.focus());
+  }
+
+  async function handleDownload(type) {
+    setDownloadError("");
+    try {
+      const { downloadAiResult } = await import("../../utils/downloadAiResponses.js");
+      await downloadAiResult({ type, grouping, comparison: record, pair, pagePath });
+    } catch (error) {
+      setDownloadError(
+        error instanceof Error ? error.message : "Could not create the Word document.",
+      );
+    }
   }
 
   return (
     <>
-      <aside className={styles.dock} aria-label="Project tools" data-html2canvas-ignore="true">
-        <button
-          type="button"
-          className={styles.header}
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => setOpen(!open)}
-        >
-          <span className={styles.dot} aria-hidden="true" /> Toolbox
-        </button>
-
-        <div id={panelId} className={styles.body} hidden={!open}>
+      <div className={styles.actions} data-html2canvas-ignore="true">
+        {mode === "compare" && (
           <button
             type="button"
             className={styles.tool}
@@ -86,31 +197,92 @@ function PairTools({ jobId, pagePath, pair, reason, open, setOpen }) {
             aria-describedby={hint ? `${panelId}-hint` : undefined}
             onClick={run}
           >
-            <span aria-hidden="true">✨</span> Compare these two commits
+            Compare these two commits
           </button>
-          {hint && <p id={`${panelId}-hint`} className={styles.hint}>{hint}</p>}
-        </div>
-      </aside>
+        )}
+        {mode === "compare" && hint && (
+          <p id={`${panelId}-hint`} className={styles.hint}>{hint}</p>
+        )}
+        {mode === "standard" && (
+          <>
+            <button
+              type="button"
+              className={styles.tool}
+              disabled={!canGroupCommits || grouping?.status === "loading"}
+              onClick={onGroupCommits}
+            >
+              {grouping?.status === "loading" ? "Grouping commits…" : "Group commits with AI"}
+            </button>
+            {grouping?.status === "error" && (
+              <p className={styles.hint} role="alert">{grouping.message}</p>
+            )}
+          </>
+        )}
+      </div>
 
-      {record && (
+      {mode === "standard" && grouping?.status === "complete" && (
+        <GroupingResults
+          groups={grouping.groups}
+          onSelectCommit={onSelectCommit}
+          onDownload={() => handleDownload("grouping")}
+          downloadError={downloadError}
+        />
+      )}
+
+      {mode === "compare" && record && (
         <section
           className={styles.observations}
           aria-labelledby={`${panelId}-title`}
           data-html2canvas-ignore="true"
         >
-          <h2 id={`${panelId}-title`} ref={heading} tabIndex={-1}>
-            Observations from compare
-          </h2>
+          <div className={styles.resultTitle}>
+            <h2 id={`${panelId}-title`} ref={heading} tabIndex={-1}>
+              Observations from compare
+            </h2>
+            <DownloadButton
+              label={record.status === "complete"
+                ? "Download screenshot comparison as a Word document"
+                : "Wait until the comparison completes to download the Word document"}
+              onClick={() => handleDownload("comparison")}
+              disabled={record.status !== "complete"}
+              className={styles.resultDownload}
+            />
+          </div>
+          {downloadError && <p className={styles.downloadError} role="alert">{downloadError}</p>}
           <p className={styles.meta}>
             <code>{pair[0].sha.slice(0, 7)} → {pair[1].sha.slice(0, 7)}</code>
             {pagePath && <> · <code>{pagePath}</code></>}
           </p>
 
+          <fieldset className={styles.formatOptions}>
+            <legend>Display format</legend>
+            <label>
+              <input
+                type="radio"
+                name={`${panelId}-format`}
+                value="table"
+                checked={format === "table"}
+                onChange={() => setFormat("table")}
+              />
+              Comparison table
+            </label>
+            <label>
+              <input
+                type="radio"
+                name={`${panelId}-format`}
+                value="paragraph"
+                checked={format === "paragraph"}
+                onChange={() => setFormat("paragraph")}
+              />
+              Paragraph form
+            </label>
+          </fieldset>
+
           <div aria-live="polite">
             {busy && (
               <p>{record.status === "queued" ? "Comparison queued…" : "Comparing screenshots…"}</p>
             )}
-            {record.status === "complete" && <Findings result={record.result} />}
+            {record.status === "complete" && <Findings result={record.result} format={format} />}
             {(record.status === "failed" || record.status === "error") && (
               <>
                 <p>{record.error_message || "The comparison could not be completed."}</p>
@@ -126,13 +298,21 @@ function PairTools({ jobId, pagePath, pair, reason, open, setOpen }) {
   );
 }
 
-export default function Toolbox({ jobId, pagePath, mode, commits }) {
-  const [open, setOpen] = useState(false);
+export default function Toolbox({
+  jobId,
+  pagePath,
+  mode,
+  commits,
+  grouping,
+  onGroupCommits,
+  onSelectCommit,
+}) {
+  const [format, setFormat] = useState("table");
 
   // The backend uses the lower capture position as "before", even if picked second.
   const pair = commits.filter(Boolean).sort((a, b) => a.position - b.position);
-  const reason = disabledReason(mode, pair);
-  const key = [jobId, mode, ...pair.map((commit) => commit.position), Boolean(reason)].join("/");
+  const reason = disabledReason(pair);
+  const key = [jobId, ...pair.map((commit) => commit.position), Boolean(reason)].join("/");
 
   return (
     <PairTools
@@ -141,8 +321,13 @@ export default function Toolbox({ jobId, pagePath, mode, commits }) {
       pagePath={pagePath}
       pair={pair}
       reason={reason}
-      open={open}
-      setOpen={setOpen}
+      mode={mode}
+      grouping={grouping}
+      onGroupCommits={onGroupCommits}
+      onSelectCommit={onSelectCommit}
+      canGroupCommits={commits.some(Boolean)}
+      format={format}
+      setFormat={setFormat}
     />
   );
 }
