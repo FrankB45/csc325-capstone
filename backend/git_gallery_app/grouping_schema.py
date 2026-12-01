@@ -1,7 +1,9 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class CommitGroup(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     title: str = Field(min_length=1, max_length=100)
     explanation: str = Field(min_length=1, max_length=300)
     commit_shas: list[str] = Field(min_length=1)
@@ -10,4 +12,6 @@ class CommitGroup(BaseModel):
 
 
 class CommitGrouping(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     groups: list[CommitGroup] = Field(min_length=1)

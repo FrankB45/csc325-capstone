@@ -9,6 +9,13 @@ from ..services.llm import ComparisonRequestError
 
 
 class CommitGroupingTests(SimpleTestCase):
+    def test_strict_schema_disallows_extra_properties(self):
+        schema = CommitGrouping.model_json_schema()
+        group_schema = schema["$defs"]["CommitGroup"]
+
+        self.assertIs(schema["additionalProperties"], False)
+        self.assertIs(group_schema["additionalProperties"], False)
+
     def setUp(self):
         self.first_sha = "a" * 40
         self.second_sha = "b" * 40
