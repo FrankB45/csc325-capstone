@@ -46,6 +46,11 @@
 .observations h2 { margin: 0; font-size: clamp(20px, 2vw, 26px); }
 .observations h3 { margin-bottom: 4px; font-size: 16px; }
 .observations code { font-family: var(--font-mono); font-size: 0.9em; }
+.resultTitle { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.resultTitle h2 { margin: 0; }
+.resultDownload { flex-shrink: 0; }
+.resultDownload svg { width: 28px; height: 28px; }
+.downloadError { margin: 8px 0; color: #a32020; }
 .meta { margin: 4px 0 16px; }
 .formatOptions { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 16px; padding: 0; border: 0; }
 .formatOptions legend { margin-bottom: 8px; font-weight: 700; }
@@ -59,6 +64,7 @@
 .paragraphs article + article { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--color-lightgray); }
 .paragraphs p { margin: 4px 0; }
 .groupingResults { margin: 24px 0 64px; color: var(--color-navy); }
+.groupingResults h2 { margin: 0; font-size: clamp(20px, 2vw, 26px); }
 .groupingList { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; margin-top: 12px; }
 .groupCard { padding: 16px; border: 1px solid var(--color-lightgray); border-radius: var(--radius-lg); background: var(--color-surface); overflow-wrap: anywhere; }
 .groupCard h3 { margin: 0 0 8px; font-size: 20px; }

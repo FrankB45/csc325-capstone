@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { useCommitComparison } from "../../hooks/useCommitComparison.js";
+import DownloadButton from "../DownloadButton/DownloadButton.jsx";
 import styles from "./Toolbox.module.css";
 
 function disabledReason(pair) {
@@ -71,10 +72,19 @@ function Findings({ result, format }) {
   );
 }
 
-function GroupingResults({ groups, onSelectCommit }) {
+function GroupingResults({ groups, onSelectCommit, canDownload, downloadHint, onDownload, downloadError }) {
   return (
     <section className={styles.groupingResults} aria-label="AI commit groups" aria-live="polite">
-      <h2>AI commit groups</h2>
+      <div className={styles.resultTitle}>
+        <h2>AI commit groups</h2>
+        <DownloadButton
+          label={canDownload ? "Download both AI responses as a Word document" : downloadHint}
+          onClick={onDownload}
+          disabled={!canDownload}
+          className={styles.resultDownload}
+        />
+      </div>
+      {downloadError && <p className={styles.downloadError} role="alert">{downloadError}</p>}
       <div className={styles.groupingList}>
         {groups.map((group) => {
           const messages = [...new Set(
@@ -155,13 +165,34 @@ function PairTools({
   const { record, busy, compare } = useCommitComparison();
   const panelId = useId();
   const heading = useRef(null);
+  const [downloadError, setDownloadError] = useState("");
   const hint = reason || (busy ? "A comparison is in progress." : "");
+  const canDownload = grouping?.status === "complete" && record?.status === "complete";
+  const downloadHint = canDownload
+    ? ""
+    : grouping?.status === "complete"
+      ? "Complete a comparison to enable the Word download."
+      : record?.status === "complete"
+        ? "Complete commit grouping to enable the Word download."
+        : "Complete commit grouping and comparison to enable the Word download.";
 
   function run() {
     if (hint) return;
 
     compare(jobId, pair[0].position, pair[1].position);
     requestAnimationFrame(() => heading.current?.focus());
+  }
+
+  async function handleDownload() {
+    setDownloadError("");
+    try {
+      const { downloadAiResponses } = await import("../../utils/downloadAiResponses.js");
+      await downloadAiResponses({ grouping, comparison: record, pair, pagePath });
+    } catch (error) {
+      setDownloadError(
+        error instanceof Error ? error.message : "Could not create the Word document.",
+      );
+    }
   }
 
   return (
@@ -202,18 +233,31 @@ function PairTools({
         <GroupingResults
           groups={grouping.groups}
           onSelectCommit={onSelectCommit}
+          canDownload={canDownload}
+          downloadHint={downloadHint}
+          onDownload={handleDownload}
+          downloadError={downloadError}
         />
       )}
 
-      {record && (
+      {mode === "compare" && record && (
         <section
           className={styles.observations}
           aria-labelledby={`${panelId}-title`}
           data-html2canvas-ignore="true"
         >
-          <h2 id={`${panelId}-title`} ref={heading} tabIndex={-1}>
-            Observations from compare
-          </h2>
+          <div className={styles.resultTitle}>
+            <h2 id={`${panelId}-title`} ref={heading} tabIndex={-1}>
+              Observations from compare
+            </h2>
+            <DownloadButton
+              label={canDownload ? "Download both AI responses as a Word document" : downloadHint}
+              onClick={handleDownload}
+              disabled={!canDownload}
+              className={styles.resultDownload}
+            />
+          </div>
+          {downloadError && <p className={styles.downloadError} role="alert">{downloadError}</p>}
           <p className={styles.meta}>
             <code>{pair[0].sha.slice(0, 7)} → {pair[1].sha.slice(0, 7)}</code>
             {pagePath && <> · <code>{pagePath}</code></>}
@@ -277,7 +321,7 @@ export default function Toolbox({
   // The backend uses the lower capture position as "before", even if picked second.
   const pair = commits.filter(Boolean).sort((a, b) => a.position - b.position);
   const reason = disabledReason(pair);
-  const key = [jobId, mode, ...pair.map((commit) => commit.position), Boolean(reason)].join("/");
+  const key = [jobId, ...pair.map((commit) => commit.position), Boolean(reason)].join("/");
 
   return (
     <PairTools
