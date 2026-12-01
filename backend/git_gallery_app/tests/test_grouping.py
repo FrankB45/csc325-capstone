@@ -42,7 +42,7 @@ class CommitGroupingTests(SimpleTestCase):
         )
         self.file_changes.start()
         self.addCleanup(self.file_changes.stop)
-        self.request_grouping = patch.object(
+        request_grouping_patch = patch.object(
             grouping,
             "request_commit_grouping",
             return_value=CommitGrouping(groups=[
@@ -55,8 +55,8 @@ class CommitGroupingTests(SimpleTestCase):
                 ),
             ]),
         )
-        self.request_grouping.start()
-        self.addCleanup(self.request_grouping.stop)
+        self.request_grouping = request_grouping_patch.start()
+        self.addCleanup(request_grouping_patch.stop)
 
     def test_returns_ordered_real_members_and_verified_website_evidence(self):
         result = grouping.build_commit_grouping(self.job)
