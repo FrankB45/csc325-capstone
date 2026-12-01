@@ -51,6 +51,10 @@ const NewProject = (props) => {
   const [pagePath, setPagePath] = useState(review?.pagePath || "");
   const [commits, setCommits] = useState(() => review ? [...review.commits] : []);
   const [selectedIds, setSelectedIds] = useState(() => review ? [...review.selectedIds] : []);
+  const [defaultSelectedIds, setDefaultSelectedIds] = useState(
+    () => review ? [...review.selectedIds] : []
+  );
+  const [isAiSelectionLocked, setIsAiSelectionLocked] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
   const [isSelectingCommits, setIsSelectingCommits] = useState(false);
   const [error, setError] = useState("");
@@ -93,7 +97,9 @@ const NewProject = (props) => {
       setPages(setup.pages);
       setPagePath(setup.pagePath);
       setCommits(setup.commits);
-      setSelectedIds(setup.selectedIds);
+      setDefaultSelectedIds([...setup.selectedIds]);
+      setSelectedIds([...setup.selectedIds]);
+      setIsAiSelectionLocked(false);
       setStep("setup");
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -150,7 +156,10 @@ const NewProject = (props) => {
 
     try {
       const selected = await selectVisualCommits(repository.url, commits, controller.signal);
-      if (!controller.signal.aborted) setSelectedIds(selected);
+      if (!controller.signal.aborted) {
+        setSelectedIds(selected);
+        setIsAiSelectionLocked(true);
+      }
     } catch (err) {
       if (!controller.signal.aborted) {
         setError(err.message || "Could not select commits with AI.");
@@ -274,9 +283,17 @@ const NewProject = (props) => {
   function changeUrl() {
     requestRef.current?.abort();
     requestRef.current = null;
+    setSelectedIds([]);
+    setDefaultSelectedIds([]);
+    setIsAiSelectionLocked(false);
     setIsSelectingCommits(false);
     reset();
     setStep("url");
+  }
+
+  function undoAiCommitSelection() {
+    setSelectedIds([...defaultSelectedIds]);
+    setIsAiSelectionLocked(false);
   }
 
   if (step === "creating") {
@@ -364,29 +381,24 @@ const NewProject = (props) => {
           )}
 
           {/* While saving or unconfirmed the selection is locked, so it matches what was sent. */}
-          {!isUpdateReview && commits.length > MAX_COMMITS && (
-            <div className={styles.aiSelection}>
-              <p>
-                Choose commits manually below, or let AI select up to 10 based on likely visual impact in the commit changes.
-              </p>
-              <button
-                type="button"
-                className={styles.aiButton}
-                onClick={handleAiCommitSelection}
-                disabled={isSelectingCommits}
-              >
-                {isSelectingCommits ? "Reviewing commit changes…" : "Select commits with AI"}
-              </button>
-              <p className={styles.aiNote}>
-                AI estimates visual impact from commit messages and changed files; it does not analyze screenshots at this step.
-              </p>
-            </div>
-          )}
           <CommitPicker
-            commits={commits}
+            commits={
+              isAiSelectionLocked
+                ? commits.filter((commit) => selectedIds.includes(commit.id))
+                : commits
+            }
             selectedIds={selectedIds}
-            onChange={(ids) => { if (!isLocked) setSelectedIds(ids); }}
-            disabled={isLocked || isSelectingCommits}
+            onChange={(ids) => {
+              if (!isLocked && !isAiSelectionLocked) setSelectedIds(ids);
+            }}
+            disabled={isLocked || isSelectingCommits || isAiSelectionLocked}
+            onAiSelect={
+              !isUpdateReview && commits.length > MAX_COMMITS && !isAiSelectionLocked
+                ? handleAiCommitSelection
+                : undefined
+            }
+            isAiSelecting={isSelectingCommits}
+            onUndoAiSelection={isAiSelectionLocked ? undoAiCommitSelection : undefined}
           />
 
           {displayedError && (

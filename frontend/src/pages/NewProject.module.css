@@ -25,24 +25,6 @@
 .inputInvalid { border-color: var(--color-error); }
 .inputReadonly { color: var(--color-gray); cursor: pointer; }
 
-.aiSelection { margin-top: 32px; }
-.aiSelection p { margin: 0 0 12px; }
-.aiNote { color: var(--color-gray); font-size: 15px; }
-.aiButton {
-  min-height: 44px;
-  padding: 8px 18px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--color-navy);
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.aiButton:hover:not(:disabled) { filter: brightness(1.15); }
-.aiButton:focus-visible { outline: 3px solid var(--color-gray); outline-offset: 3px; }
-.aiButton:disabled { cursor: wait; opacity: 0.7; }
-
 /* keeps Next/Cancel at the same height across the idle, loading and error states */
 .urlStep { min-height: 340px; }
 .error { margin: 14px 0 0; text-align: center; font-size: 20px; font-weight: 700; color: var(--color-error); }

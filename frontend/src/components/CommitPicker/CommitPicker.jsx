@@ -3,7 +3,15 @@ import { MAX_COMMITS, MIN_COMMITS } from "../../utils/commits.js";
 import styles from "./CommitPicker.module.css";
 
 /** Controlled checklist; selection is limited to MIN_COMMITS..MAX_COMMITS. */
-const CommitPicker = ({ commits, selectedIds, onChange, disabled = false }) => {
+const CommitPicker = ({
+  commits,
+  selectedIds,
+  onChange,
+  disabled = false,
+  onAiSelect,
+  isAiSelecting = false,
+  onUndoAiSelection,
+}) => {
   const count = selectedIds.length;
   const atMax = count >= MAX_COMMITS;
 
@@ -16,12 +24,31 @@ const CommitPicker = ({ commits, selectedIds, onChange, disabled = false }) => {
       <p className={`${styles.count} ${count < MIN_COMMITS ? styles.countError : ""}`} aria-live="polite">
         {count} of {MAX_COMMITS} selected{count < MIN_COMMITS ? " — select at least one" : ""}
       </p>
+      {onAiSelect && (
+        <button
+          type="button"
+          className={styles.aiButton}
+          onClick={onAiSelect}
+          disabled={disabled || isAiSelecting}
+        >
+          {isAiSelecting ? "Reviewing commit changes…" : "AI Auto Select"}
+        </button>
+      )}
+      {onUndoAiSelection && (
+        <button
+          type="button"
+          className={styles.undoButton}
+          onClick={onUndoAiSelection}
+        >
+          Undo AI selection and edit manually
+        </button>
+      )}
       <ul className={styles.list}>
         {commits.map((c) => {
           const checked = selectedIds.includes(c.id);
           return (
             <li key={c.id}>
-              <label className={styles.row}>
+              <label className={`${styles.row} ${disabled ? styles.rowDisabled : ""}`}>
                 <input
                   type="checkbox"
                   checked={checked}

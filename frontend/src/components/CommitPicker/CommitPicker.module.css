@@ -1,21 +1,81 @@
-.page {
-  position: relative;
-  overflow: hidden; /* clips the watermark at the page edge */
-  min-height: 100vh;
+.fieldset {
+  min-width: 0;
+  margin: 32px 0 0;
+  padding: 16px 20px;
+  border: 1px solid var(--color-lightgray);
+  border-radius: var(--radius-md);
+}
+
+.legend {
+  padding: 0 8px;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.count {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.countError { color: var(--color-error); }
+
+.aiButton {
+  min-height: 44px;
+  margin: 0 0 12px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--color-navy);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.aiButton:hover:not(:disabled) { filter: brightness(1.15); }
+.aiButton:focus-visible { outline: 3px solid var(--color-gray); outline-offset: 3px; }
+.aiButton:disabled { cursor: wait; opacity: 0.7; }
+
+.undoButton {
+  margin: 0 0 12px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-navy);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.list {
   display: flex;
+  max-height: 360px;
   flex-direction: column;
+  gap: 0;
+  overflow-y: auto;
+  margin: 0 -12px 0 0;
+  padding: 0 12px 0 0;
+  list-style: none;
 }
 
-.main {
-  position: relative;
-  z-index: 1; /* above the watermark */
-  flex: 1;
-  width: 100%;
-  margin: 0 auto;
-  padding: clamp(32px, 6vw, 80px) var(--page-gutter);
+.row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-lightgray);
+  cursor: pointer;
 }
 
-.narrow { max-width: 856px; }
-.wide   { max-width: var(--content-width); }
-.xwide  { max-width: 1440px; padding: clamp(32px, 5.3vw, 76px) clamp(20px, 2.8vw, 40px) 80px; }
-.full   { display: flex; flex-direction: column; max-width: none; padding: 0; }
+.rowDisabled { cursor: default; }
+.message { overflow-wrap: anywhere; }
+.meta { color: var(--color-gray); font-size: 14px; white-space: nowrap; }
+
+@media (max-width: 640px) {
+  .fieldset { padding: 14px 12px; }
+  .list { margin-right: -4px; padding-right: 4px; }
+  .row { grid-template-columns: auto minmax(0, 1fr); }
+  .meta { grid-column: 2; white-space: normal; }
+}
