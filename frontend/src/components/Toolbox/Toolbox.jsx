@@ -2,10 +2,7 @@ import { useId, useRef, useState } from "react";
 import { useCommitComparison } from "../../hooks/useCommitComparison.js";
 import styles from "./Toolbox.module.css";
 
-//Disables the compare functionality and gives a good reason back
-function disabledReason(mode, pair) {
-  if (mode !== "compare") return "Switch to Compare mode to use this tool.";
-
+function disabledReason(pair) {
   if (pair.length !== 2 || pair[0].position === pair[1].position) {
     return "Select two different commits on the timeline.";
   }
@@ -20,23 +17,46 @@ function disabledReason(mode, pair) {
 
   return "";
 }
-// Really simple way to display the findings... We will need to discuss how we are actually
-// going to display these, but for now this works
-function Findings({ result }) {
+function Findings({ result, format }) {
   return (
     <>
       {result.changes.length > 0 ? (
-        <ul className={styles.changes}>
-          {result.changes.map(({ element, location, description, file_path }, i) => (
-            <li key={i}>
-              {(element || location) && (
-                <strong>{[element, location].filter(Boolean).join(" · ")}</strong>
-              )}
-              <p>{description}</p>
-              {file_path && <code>{file_path}</code>}
-            </li>
-          ))}
-        </ul>
+        format === "table" ? (
+          <div className={styles.tableWrap}>
+            <table className={styles.comparisonTable}>
+              <thead>
+                <tr>
+                  <th scope="col">Element</th>
+                  <th scope="col">Location</th>
+                  <th scope="col">Description</th>
+                  <th scope="col">File</th>
+                </tr>
+              </thead>
+              <tbody>
+                {result.changes.map(({ element, location, description, file_path }, i) => (
+                  <tr key={i}>
+                    <td>{element || "—"}</td>
+                    <td>{location || "—"}</td>
+                    <td>{description}</td>
+                    <td>{file_path ? <code>{file_path}</code> : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className={styles.paragraphs}>
+            {result.changes.map(({ element, location, description, file_path }, i) => (
+              <article key={i}>
+                {(element || location) && (
+                  <p><strong>{[element, location].filter(Boolean).join(" · ")}</strong></p>
+                )}
+                <p>{description}</p>
+                {file_path && <p><code>{file_path}</code></p>}
+              </article>
+            ))}
+          </div>
+        )
       ) : <p>No visible changes were reported.</p>}
 
       {result.limitations.length > 0 && (
@@ -124,13 +144,13 @@ function PairTools({
   pagePath,
   pair,
   reason,
-  open,
-  setOpen,
   mode,
   grouping,
   onGroupCommits,
   onSelectCommit,
   canGroupCommits,
+  format,
+  setFormat,
 }) {
   const { record, busy, compare } = useCommitComparison();
   const panelId = useId();
@@ -141,24 +161,13 @@ function PairTools({
     if (hint) return;
 
     compare(jobId, pair[0].position, pair[1].position);
-    setOpen(false);
     requestAnimationFrame(() => heading.current?.focus());
   }
 
   return (
     <>
-      <aside className={styles.dock} aria-label="Project tools" data-html2canvas-ignore="true">
-        <button
-          type="button"
-          className={styles.header}
-          aria-expanded={open}
-          aria-controls={panelId}
-          onClick={() => setOpen(!open)}
-        >
-          <span className={styles.dot} aria-hidden="true" /> Toolbox
-        </button>
-
-        <div id={panelId} className={styles.body} hidden={!open}>
+      <div className={styles.actions} data-html2canvas-ignore="true">
+        {mode === "compare" && (
           <button
             type="button"
             className={styles.tool}
@@ -166,27 +175,28 @@ function PairTools({
             aria-describedby={hint ? `${panelId}-hint` : undefined}
             onClick={run}
           >
-            <span aria-hidden="true">✨</span> Compare these two commits
+            Compare these two commits
           </button>
-          {hint && <p id={`${panelId}-hint`} className={styles.hint}>{hint}</p>}
-          {mode === "standard" && (
-            <>
-              <button
-                type="button"
-                className={styles.tool}
-                disabled={!canGroupCommits || grouping?.status === "loading"}
-                onClick={onGroupCommits}
-              >
-                <span aria-hidden="true">✨</span>
-                {grouping?.status === "loading" ? "Grouping commits…" : "Group commits with AI"}
-              </button>
-              {grouping?.status === "error" && (
-                <p className={styles.hint} role="alert">{grouping.message}</p>
-              )}
-            </>
-          )}
-        </div>
-      </aside>
+        )}
+        {mode === "compare" && hint && (
+          <p id={`${panelId}-hint`} className={styles.hint}>{hint}</p>
+        )}
+        {mode === "standard" && (
+          <>
+            <button
+              type="button"
+              className={styles.tool}
+              disabled={!canGroupCommits || grouping?.status === "loading"}
+              onClick={onGroupCommits}
+            >
+              {grouping?.status === "loading" ? "Grouping commits…" : "Group commits with AI"}
+            </button>
+            {grouping?.status === "error" && (
+              <p className={styles.hint} role="alert">{grouping.message}</p>
+            )}
+          </>
+        )}
+      </div>
 
       {mode === "standard" && grouping?.status === "complete" && (
         <GroupingResults
@@ -209,11 +219,35 @@ function PairTools({
             {pagePath && <> · <code>{pagePath}</code></>}
           </p>
 
+          <fieldset className={styles.formatOptions}>
+            <legend>Display format</legend>
+            <label>
+              <input
+                type="radio"
+                name={`${panelId}-format`}
+                value="table"
+                checked={format === "table"}
+                onChange={() => setFormat("table")}
+              />
+              Comparison table
+            </label>
+            <label>
+              <input
+                type="radio"
+                name={`${panelId}-format`}
+                value="paragraph"
+                checked={format === "paragraph"}
+                onChange={() => setFormat("paragraph")}
+              />
+              Paragraph form
+            </label>
+          </fieldset>
+
           <div aria-live="polite">
             {busy && (
               <p>{record.status === "queued" ? "Comparison queued…" : "Comparing screenshots…"}</p>
             )}
-            {record.status === "complete" && <Findings result={record.result} />}
+            {record.status === "complete" && <Findings result={record.result} format={format} />}
             {(record.status === "failed" || record.status === "error") && (
               <>
                 <p>{record.error_message || "The comparison could not be completed."}</p>
@@ -238,11 +272,11 @@ export default function Toolbox({
   onGroupCommits,
   onSelectCommit,
 }) {
-  const [open, setOpen] = useState(false);
+  const [format, setFormat] = useState("table");
 
   // The backend uses the lower capture position as "before", even if picked second.
   const pair = commits.filter(Boolean).sort((a, b) => a.position - b.position);
-  const reason = disabledReason(mode, pair);
+  const reason = disabledReason(pair);
   const key = [jobId, mode, ...pair.map((commit) => commit.position), Boolean(reason)].join("/");
 
   return (
@@ -252,13 +286,13 @@ export default function Toolbox({
       pagePath={pagePath}
       pair={pair}
       reason={reason}
-      open={open}
-      setOpen={setOpen}
       mode={mode}
       grouping={grouping}
       onGroupCommits={onGroupCommits}
       onSelectCommit={onSelectCommit}
       canGroupCommits={commits.some(Boolean)}
+      format={format}
+      setFormat={setFormat}
     />
   );
 }
