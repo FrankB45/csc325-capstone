@@ -13,6 +13,7 @@ import {
   NO_NEW_UPDATE_MESSAGE,
   postJSON,
   prepareProjectSetup,
+  selectVisualCommits,
   submitProjectUpdate,
 } from "../utils/projectSetup.js";
 import styles from "./NewProject.module.css";
@@ -51,6 +52,7 @@ const NewProject = (props) => {
   const [commits, setCommits] = useState(() => review ? [...review.commits] : []);
   const [selectedIds, setSelectedIds] = useState(() => review ? [...review.selectedIds] : []);
   const [isChecking, setIsChecking] = useState(false);
+  const [isSelectingCommits, setIsSelectingCommits] = useState(false);
   const [error, setError] = useState("");
   // Update review only: "reviewing" | "saving" | "unconfirmed" | "checking".
   // "unconfirmed" means the update request may or may not have reached the server.
@@ -135,6 +137,27 @@ const NewProject = (props) => {
       }
     } finally {
       if (requestRef.current === controller) requestRef.current = null;
+    }
+  }
+
+  async function handleAiCommitSelection() {
+    if (isUpdateReview || requestRef.current) return;
+
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setIsSelectingCommits(true);
+    setError("");
+
+    try {
+      const selected = await selectVisualCommits(repository.url, commits, controller.signal);
+      if (!controller.signal.aborted) setSelectedIds(selected);
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setError(err.message || "Could not select commits with AI.");
+      }
+    } finally {
+      if (requestRef.current === controller) requestRef.current = null;
+      if (!controller.signal.aborted) setIsSelectingCommits(false);
     }
   }
 
@@ -249,6 +272,9 @@ const NewProject = (props) => {
 
   // The read-only URL on the setup step is "click to change": it returns to step 1 with the URL kept.
   function changeUrl() {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setIsSelectingCommits(false);
     reset();
     setStep("url");
   }
@@ -338,10 +364,29 @@ const NewProject = (props) => {
           )}
 
           {/* While saving or unconfirmed the selection is locked, so it matches what was sent. */}
+          {!isUpdateReview && (
+            <div className={styles.aiSelection}>
+              <p>
+                Choose commits manually below, or let AI select up to 10 based on likely visual impact in the commit changes.
+              </p>
+              <button
+                type="button"
+                className={styles.aiButton}
+                onClick={handleAiCommitSelection}
+                disabled={isSelectingCommits}
+              >
+                {isSelectingCommits ? "Reviewing commit changes…" : "Select commits with AI"}
+              </button>
+              <p className={styles.aiNote}>
+                AI estimates visual impact from commit messages and changed files; it does not analyze screenshots at this step.
+              </p>
+            </div>
+          )}
           <CommitPicker
             commits={commits}
             selectedIds={selectedIds}
             onChange={(ids) => { if (!isLocked) setSelectedIds(ids); }}
+            disabled={isLocked || isSelectingCommits}
           />
 
           {displayedError && (
@@ -382,7 +427,7 @@ const NewProject = (props) => {
               </>
             ) : (
               <>
-                <NextButton disabled={!canSubmit}>Create project</NextButton>
+                <NextButton disabled={!canSubmit || isSelectingCommits}>Create project</NextButton>
                 <CancelButton to="/" />
               </>
             )}

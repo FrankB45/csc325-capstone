@@ -37,6 +37,7 @@ from .services.comparisons import ( ComparisonRetryError, get_or_create_comparis
 
 from .services.llm import ComparisonRequestError
 from .services.grouping import build_commit_grouping
+from .services.visual_selection import select_visual_commits
 
 logger = logging.getLogger(__name__)
 
@@ -128,6 +129,28 @@ def get_commits(request):
             "preselected": default_selection([c["sha"] for c in commits]),
         }
     )
+
+
+@api_view(["POST"])
+def select_visual_commits_view(request):
+    if not isinstance(request.data, dict):
+        return Response(
+            {"error": "Send a JSON object containing a url."},
+            status=400,
+        )
+
+    url = request.data.get("url")
+    if not isinstance(url, str) or not url.strip():
+        return Response({"error": "Enter a repository URL."}, status=400)
+
+    try:
+        selected_shas = select_visual_commits(url.strip())
+    except ComparisonRequestError as error:
+        return Response({"error": str(error), "code": error.code}, status=502)
+    except (requests.RequestException, ValueError) as error:
+        return _github_error(error)
+
+    return Response({"selected_shas": selected_shas})
 
 
 @api_view(["POST"])

@@ -6,6 +6,7 @@ import {
   postJSON,
   postJSONWithStatus,
   prepareProjectSetup,
+  selectVisualCommits,
   submitProjectUpdate,
 } from "../src/utils/projectSetup.js";
 
@@ -74,6 +75,43 @@ test("uses the first page when a root homepage is absent from the returned choic
   report.html.html_pages = ["pages/about.html"];
   mockRequests(t, [{ body: report }, { body: commitChoices() }]);
   assert.equal((await prepareProjectSetup(repositoryUrl)).pagePath, "pages/about.html");
+});
+
+test("AI commit choices are validated and returned in history order", async (t) => {
+  const commits = Array.from({ length: 12 }, (_, index) => {
+    const sha = index.toString(16).padStart(40, "0");
+    return { sha, id: sha };
+  });
+  const selectedShas = commits.slice(2).map((commit) => commit.sha).reverse();
+  const calls = mockRequests(t, [{ body: { selected_shas: selectedShas } }]);
+
+  const selectedIds = await selectVisualCommits(repositoryUrl, commits);
+
+  assert.deepEqual(selectedIds, commits.slice(2).map((commit) => commit.id));
+  assert.equal(calls[0].path, "/api/repo/visual-commits/");
+  assert.deepEqual(calls[0].body, { url: repositoryUrl });
+});
+
+test("AI commit choices with unknown, duplicate, or wrong-count SHAs are rejected", async (t) => {
+  const commits = Array.from({ length: 12 }, (_, index) => {
+    const sha = index.toString(16).padStart(40, "0");
+    return { sha, id: sha };
+  });
+  const invalidSelections = [
+    Array(10).fill(commits[0].sha),
+    [...commits.slice(0, 9).map((commit) => commit.sha), "f".repeat(40)],
+    commits.slice(0, 9).map((commit) => commit.sha),
+  ];
+
+  for (const selectedShas of invalidSelections) {
+    await t.test(String(selectedShas.length) + "-" + selectedShas[0], async (t) => {
+      mockRequests(t, [{ body: { selected_shas: selectedShas } }]);
+      await assert.rejects(
+        selectVisualCommits(repositoryUrl, commits),
+        /invalid AI commit selection/
+      );
+    });
+  }
 });
 
 test("reports the matching rejection instead of another check's temporary failure", async (t) => {

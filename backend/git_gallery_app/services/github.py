@@ -5,6 +5,10 @@ import re
 import requests
 
 MAX_HISTORY_COMMITS = 50
+VISUAL_FILE_EXTENSIONS = (
+    ".html", ".htm", ".css", ".js", ".mjs", ".jsx", ".tsx",
+    ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif",
+)
 
 def github_headers() -> dict[str, str]:
     headers = {
@@ -190,6 +194,75 @@ def get_commit_file_changes(repo_url: str, commit_sha: str) -> dict[str, str]:
         changes[filename] = status
 
     return changes
+
+
+def get_commit_visual_changes(repo_url: str, commit_sha: str) -> dict:
+    """Return bounded file-change metadata used to estimate visual impact."""
+    if not isinstance(commit_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+        raise ValueError("Expected a full commit SHA.")
+
+    owner, repo = parse_github_url(repo_url)
+    response = requests.get(
+        f"https://api.github.com/repos/{quote(owner, safe='')}/"
+        f"{quote(repo, safe='')}/commits/{commit_sha}",
+        headers=github_headers(),
+        timeout=10,
+    )
+    response.raise_for_status()
+    data = response.json()
+
+    if not isinstance(data, dict) or not isinstance(data.get("files"), list):
+        raise ValueError("GitHub returned an incomplete commit file listing.")
+
+    files = []
+    additions = 0
+    deletions = 0
+    for item in data["files"]:
+        if not isinstance(item, dict):
+            raise ValueError("GitHub returned a malformed changed file.")
+
+        filename = item.get("filename")
+        status = item.get("status")
+        file_additions = item.get("additions")
+        file_deletions = item.get("deletions")
+        changes = item.get("changes")
+        if (
+            not isinstance(filename, str)
+            or not filename
+            or status not in ("added", "modified", "removed", "renamed")
+            or not isinstance(file_additions, int)
+            or not isinstance(file_deletions, int)
+            or not isinstance(changes, int)
+        ):
+            raise ValueError("GitHub returned malformed changed-file details.")
+
+        additions += file_additions
+        deletions += file_deletions
+        files.append({
+            "path": filename[:200],
+            "status": status,
+            "additions": file_additions,
+            "deletions": file_deletions,
+            "changes": changes,
+        })
+
+    visual_files = [
+        item for item in files
+        if item["path"].lower().endswith(VISUAL_FILE_EXTENSIONS)
+    ]
+    visual_additions = sum(item["additions"] for item in visual_files)
+    visual_deletions = sum(item["deletions"] for item in visual_files)
+    visual_files.sort(key=lambda item: (-item["changes"], item["path"]))
+    files.sort(key=lambda item: (-item["changes"], item["path"]))
+    return {
+        "files_changed": len(files),
+        "additions": additions,
+        "deletions": deletions,
+        "visual_files_changed": len(visual_files),
+        "visual_additions": visual_additions,
+        "visual_deletions": visual_deletions,
+        "files": (visual_files or files)[:8],
+    }
 
 
 def check_repository_history(repo_url: str) -> dict:

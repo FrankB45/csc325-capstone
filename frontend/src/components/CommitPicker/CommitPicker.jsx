@@ -3,7 +3,7 @@ import { MAX_COMMITS, MIN_COMMITS } from "../../utils/commits.js";
 import styles from "./CommitPicker.module.css";
 
 /** Controlled checklist; selection is limited to MIN_COMMITS..MAX_COMMITS. */
-const CommitPicker = ({ commits, selectedIds, onChange }) => {
+const CommitPicker = ({ commits, selectedIds, onChange, disabled = false }) => {
   const count = selectedIds.length;
   const atMax = count >= MAX_COMMITS;
 
@@ -25,7 +25,7 @@ const CommitPicker = ({ commits, selectedIds, onChange }) => {
                 <input
                   type="checkbox"
                   checked={checked}
-                  disabled={!checked && atMax}
+                  disabled={disabled || (!checked && atMax)}
                   onChange={() => toggle(c.id)}
                 />
                 <span className={styles.message}>{c.message}</span>

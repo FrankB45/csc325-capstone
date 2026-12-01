@@ -7,6 +7,7 @@ import requests
 from ..services.github import (
     check_repository_history,
     get_commit_file_changes,
+    get_commit_visual_changes,
     get_commit_shas_for_path,
     get_repository_information,
 )
@@ -104,6 +105,37 @@ class RepositoryHistoryTests(TestCase):
 
         with self.assertRaisesRegex(ValueError, "incomplete commit file listing"):
             get_commit_file_changes(self.repo_url, "a" * 40)
+
+    def test_get_commit_visual_changes_prioritizes_website_files_and_reports_churn(self):
+        commit_sha = "c" * 40
+        self.mock_get.side_effect = [self.make_response({
+            "files": [
+                {
+                    "filename": "docs/guide.md",
+                    "status": "modified",
+                    "additions": 100,
+                    "deletions": 5,
+                    "changes": 105,
+                },
+                {
+                    "filename": "assets/hero.svg",
+                    "status": "modified",
+                    "additions": 12,
+                    "deletions": 3,
+                    "changes": 15,
+                },
+            ],
+        })]
+
+        changes = get_commit_visual_changes(self.repo_url, commit_sha)
+
+        self.assertEqual(changes["files_changed"], 2)
+        self.assertEqual(changes["additions"], 112)
+        self.assertEqual(changes["deletions"], 8)
+        self.assertEqual(changes["visual_files_changed"], 1)
+        self.assertEqual(changes["visual_additions"], 12)
+        self.assertEqual(changes["visual_deletions"], 3)
+        self.assertEqual([item["path"] for item in changes["files"]], ["assets/hero.svg"])
 
     def test_get_commit_shas_for_path_uses_snapshot_ref(self):
         snapshot_sha = "b" * 40

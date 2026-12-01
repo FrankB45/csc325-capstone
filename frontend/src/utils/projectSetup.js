@@ -169,6 +169,34 @@ export async function prepareProjectSetup(url, signal) {
   };
 }
 
+export async function selectVisualCommits(url, commits, signal) {
+  if (typeof url !== "string" || !url.trim()) {
+    throw new Error("This project has no saved repository URL to check.");
+  }
+  if (!Array.isArray(commits) || commits.length === 0) {
+    throw new Error("There are no commits available to select.");
+  }
+
+  const { selected_shas: selectedShas } = await postJSON(
+    "/api/repo/visual-commits/",
+    { url: url.trim() },
+    signal
+  );
+  const expectedCount = Math.min(MAX_COMMITS, commits.length);
+  const knownShas = commits.map((commit) => commit.sha);
+  if (
+    !Array.isArray(selectedShas) ||
+    selectedShas.length !== expectedCount ||
+    new Set(selectedShas).size !== expectedCount ||
+    selectedShas.some((sha) => !knownShas.includes(sha))
+  ) {
+    throw new Error("The server returned an invalid AI commit selection. Please try again.");
+  }
+
+  const selected = new Set(selectedShas);
+  return commits.filter((commit) => selected.has(commit.sha)).map((commit) => commit.id);
+}
+
 export function isValidUpdateReview(review) {
   if (!isObject(review)) return false;
   for (const field of ["sourceProjectId", "sourceJobId", "repositoryUrl", "projectTitle"]) {
