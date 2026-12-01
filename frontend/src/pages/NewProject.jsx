@@ -141,7 +141,7 @@ const NewProject = (props) => {
   }
 
   async function handleAiCommitSelection() {
-    if (isUpdateReview || requestRef.current) return;
+    if (isUpdateReview || commits.length <= MAX_COMMITS || requestRef.current) return;
 
     const controller = new AbortController();
     requestRef.current = controller;
@@ -364,7 +364,7 @@ const NewProject = (props) => {
           )}
 
           {/* While saving or unconfirmed the selection is locked, so it matches what was sent. */}
-          {!isUpdateReview && (
+          {!isUpdateReview && commits.length > MAX_COMMITS && (
             <div className={styles.aiSelection}>
               <p>
                 Choose commits manually below, or let AI select up to 10 based on likely visual impact in the commit changes.
