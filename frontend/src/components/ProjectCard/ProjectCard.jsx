@@ -117,20 +117,15 @@ const ProjectCard = ({ project, onDelete }) => {
             ? "selecting commits with AI"
             : project.status ? project.status.replaceAll("_", " ") : "No analysis yet"}
         </p>
-        {project.selection_pending ? (
-          <p className={styles.meta}>AI is selecting up to 10 commits…</p>
-        ) : (
-          <p className={styles.meta}>
-            {project.progress.processed} / {project.progress.total} processed
-            {" · "}
-            {project.progress.failed} failed
-          </p>
-        )}
-        {timelinePartiallyReady && (
-          <p className={styles.readyNotice} role="status">
-            Timeline ready to view — screenshots are still processing.
-          </p>
-        )}
+        <div className={styles.progressSlot}>
+          {!project.selection_pending && (
+            <p className={styles.meta}>
+              {project.progress.processed} / {project.progress.total} processed
+              {" · "}
+              {project.progress.failed} failed
+            </p>
+          )}
+        </div>
         {/* The values above describe the displayed analysis; a newer update is shown separately. */}
         {isUpdateInProgress(project.update_attempt) && (
           <p className={styles.meta}>
@@ -182,6 +177,12 @@ const ProjectCard = ({ project, onDelete }) => {
           </div>
         )}
       </div>
+
+      {timelinePartiallyReady && (
+        <p className={styles.readyNotice} role="status">
+          Timeline ready to view — screenshots are still processing.
+        </p>
+      )}
     </article>
   );
 };
