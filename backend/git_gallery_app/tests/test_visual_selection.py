@@ -71,6 +71,76 @@ class VisualCommitSelectionTests(SimpleTestCase):
         with self.assertRaisesRegex(ComparisonRequestError, "does not match"):
             visual_selection.select_visual_commits("https://github.com/example/site")
 
+    @patch("git_gallery_app.services.visual_selection.get_commit_shas_for_path")
+    @patch("git_gallery_app.services.visual_selection.request_visual_commit_selection")
+    @patch("git_gallery_app.services.visual_selection.get_commit_visual_changes")
+    @patch("git_gallery_app.services.visual_selection.get_commit_history")
+    def test_ai_selection_only_ranks_commits_that_changed_the_page(
+        self, get_history, get_changes, request_selection, get_path_shas
+    ):
+        history = commits(12)
+        eligible = history[1:]
+        get_history.return_value = history
+        get_path_shas.return_value = {commit["sha"] for commit in eligible}
+        get_changes.side_effect = lambda *args, **kwargs: {
+            "files_changed": 1,
+            "page_changed": True,
+        }
+        request_selection.return_value = VisualCommitSelection(
+            selected_shas=[commit["sha"] for commit in eligible[1:]]
+        )
+
+        selected = visual_selection.select_visual_commits(
+            "https://github.com/example/site",
+            page_path="index.html",
+        )
+
+        self.assertEqual(selected, [commit["sha"] for commit in eligible[1:]])
+        get_path_shas.assert_called_once_with(
+            "https://github.com/example/site",
+            "index.html",
+            ref=history[-1]["sha"],
+        )
+        self.assertEqual(get_changes.call_count, 11)
+        self.assertTrue(all(
+            call.kwargs["page_path"] == "index.html"
+            for call in get_changes.call_args_list
+        ))
+        self.assertEqual(len(request_selection.call_args.args[0]), 11)
+
+    @patch("git_gallery_app.services.visual_selection.get_commit_shas_for_path")
+    @patch("git_gallery_app.services.visual_selection.get_commit_visual_changes")
+    @patch("git_gallery_app.services.visual_selection.request_visual_commit_selection")
+    @patch("git_gallery_app.services.visual_selection.get_commit_history")
+    def test_worker_selection_uses_the_persisted_snapshot_history_and_head(
+        self, get_history, request_selection, get_changes, get_path_shas
+    ):
+        history = commits(12)
+        eligible = history[1:]
+        get_path_shas.return_value = {commit["sha"] for commit in eligible}
+        get_changes.side_effect = lambda *args, **kwargs: {
+            "files_changed": 1,
+            "page_changed": True,
+        }
+        request_selection.return_value = VisualCommitSelection(
+            selected_shas=[commit["sha"] for commit in eligible[1:]]
+        )
+
+        selected = visual_selection.select_visual_commits(
+            "https://github.com/example/site",
+            page_path="index.html",
+            history=history,
+            ref="f" * 40,
+        )
+
+        self.assertEqual(selected, [commit["sha"] for commit in eligible[1:]])
+        get_history.assert_not_called()
+        get_path_shas.assert_called_once_with(
+            "https://github.com/example/site",
+            "index.html",
+            ref="f" * 40,
+        )
+
 
 class VisualCommitSelectionEndpointTests(SimpleTestCase):
     def test_returns_selected_shas(self):
@@ -88,6 +158,27 @@ class VisualCommitSelectionEndpointTests(SimpleTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {"selected_shas": selected})
 
+    def test_passes_page_path_to_visual_selection(self):
+        selected = [f"{index:040x}" for index in range(10)]
+        with patch(
+            "git_gallery_app.views.select_visual_commits",
+            return_value=selected,
+        ) as select_commits:
+            response = APIClient().post(
+                reverse("select-visual-commits"),
+                {
+                    "url": "https://github.com/example/site",
+                    "page_path": "pages/about.html",
+                },
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        select_commits.assert_called_once_with(
+            "https://github.com/example/site",
+            page_path="pages/about.html",
+        )
+
     def test_surfaces_ai_selection_failures(self):
         with patch(
             "git_gallery_app.views.select_visual_commits",
@@ -101,6 +192,30 @@ class VisualCommitSelectionEndpointTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.json()["error"], "AI is unavailable.")
+
+    def test_page_commits_endpoint_returns_matching_shas(self):
+        shas = {f"{index:040x}" for index in range(3)}
+        with patch(
+            "git_gallery_app.views.get_page_change_shas",
+            return_value=shas,
+        ) as get_page_shas:
+            response = APIClient().post(
+                reverse("get-page-commits"),
+                {
+                    "url": "https://github.com/example/site",
+                    "page_path": "pages/about.html",
+                    "ref": "f" * 40,
+                },
+                format="json",
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"commit_shas": sorted(shas)})
+        get_page_shas.assert_called_once_with(
+            "https://github.com/example/site",
+            "pages/about.html",
+            ref="f" * 40,
+        )
 
 
 @override_settings(OPENAI_API_KEY="test-key", OPENAI_MODEL="test-model")

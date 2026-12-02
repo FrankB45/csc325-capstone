@@ -110,6 +110,8 @@ class Job(models.Model):
 
     page_path = models.CharField(max_length=500)
 
+    auto_select_commits = models.BooleanField(default=False)
+
     viewport_width = models.PositiveIntegerField(default=1440)
     viewport_height = models.PositiveIntegerField(default=900)
 
@@ -119,6 +121,7 @@ class Job(models.Model):
         Capture,
         max_size = 10,
         default = list,
+        blank = True,
     )
 
     status = models.CharField(

@@ -1,12 +1,48 @@
+from collections.abc import Callable
+
 from django.conf import settings
 
 from ..visual_selection_schema import VisualCommitSelection
-from .github import get_commit_history, get_commit_visual_changes
+from .github import (
+    get_commit_history,
+    get_commit_shas_for_path,
+    get_commit_visual_changes,
+)
 from .llm import ComparisonRequestError, request_visual_commit_selection
 
 
-def select_visual_commits(repo_url: str) -> list[str]:
-    commits = get_commit_history(repo_url)
+def select_visual_commits(
+    repo_url: str,
+    *,
+    page_path: str | None = None,
+    history: list[dict] | None = None,
+    ref: str | None = None,
+    heartbeat: Callable[[], None] | None = None,
+) -> list[str]:
+    commits = get_commit_history(repo_url) if history is None else history
+    visual_changes_by_sha = {}
+    if page_path is not None:
+        if not commits and ref is None:
+            return []
+        page_ref = ref if ref is not None else commits[-1]["sha"]
+        page_shas = get_commit_shas_for_path(repo_url, page_path, ref=page_ref)
+        page_commits = [
+            commit for commit in commits
+            if commit["sha"] in page_shas
+        ]
+        commits = []
+        for commit in page_commits:
+            changes = get_commit_visual_changes(
+                repo_url,
+                commit["sha"],
+                page_path=page_path,
+            )
+            if heartbeat is not None:
+                heartbeat()
+            if changes.pop("page_changed", False):
+                visual_changes_by_sha[commit["sha"]] = changes
+                commits.append(commit)
+
     if len(commits) <= 10:
         return [commit["sha"] for commit in commits]
     if not settings.OPENAI_API_KEY or not settings.OPENAI_MODEL:
@@ -17,10 +53,15 @@ def select_visual_commits(repo_url: str) -> list[str]:
 
     candidates = []
     for commit in commits:
+        changes = visual_changes_by_sha.get(commit["sha"])
+        if changes is None:
+            changes = get_commit_visual_changes(repo_url, commit["sha"])
+            if heartbeat is not None:
+                heartbeat()
         candidates.append({
             "sha": commit["sha"],
             "message": commit["message"][:200],
-            "changes": get_commit_visual_changes(repo_url, commit["sha"]),
+            "changes": changes,
         })
 
     selection = request_visual_commit_selection(candidates)

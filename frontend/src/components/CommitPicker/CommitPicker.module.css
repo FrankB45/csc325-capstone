@@ -20,6 +20,9 @@
 .countError { color: var(--color-error); }
 
 .aiButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 44px;
   margin: 0 0 12px;
   padding: 8px 18px;
@@ -32,6 +35,13 @@
   cursor: pointer;
 }
 
+.sparkle {
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+  color: #fff;
+  transform: translateX(-3px);
+}
 .aiButton:hover:not(:disabled) { filter: brightness(1.15); }
 .aiButton:focus-visible { outline: 3px solid var(--color-gray); outline-offset: 3px; }
 .aiButton:disabled { cursor: wait; opacity: 0.7; }
@@ -70,6 +80,7 @@
 }
 
 .rowDisabled { cursor: default; }
+.empty { padding: 10px 0; color: var(--color-gray); }
 .message { overflow-wrap: anywhere; }
 .meta { color: var(--color-gray); font-size: 14px; white-space: nowrap; }
 

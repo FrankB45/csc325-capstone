@@ -9,6 +9,7 @@ from ..services.github import (
     get_commit_file_changes,
     get_commit_visual_changes,
     get_commit_shas_for_path,
+    get_page_change_shas,
     get_repository_information,
 )
 class RepositoryHistoryTests(TestCase):
@@ -137,6 +138,32 @@ class RepositoryHistoryTests(TestCase):
         self.assertEqual(changes["visual_deletions"], 3)
         self.assertEqual([item["path"] for item in changes["files"]], ["assets/hero.svg"])
 
+    def test_get_commit_visual_changes_reports_selected_page_status(self):
+        for status, expected in (
+            ("added", True),
+            ("modified", True),
+            ("renamed", True),
+            ("removed", False),
+        ):
+            with self.subTest(status=status):
+                self.mock_get.side_effect = [self.make_response({
+                    "files": [{
+                        "filename": "index.html",
+                        "status": status,
+                        "additions": 1,
+                        "deletions": 0,
+                        "changes": 1,
+                    }],
+                })]
+
+                changes = get_commit_visual_changes(
+                    self.repo_url,
+                    "c" * 40,
+                    page_path="index.html",
+                )
+
+                self.assertEqual(changes["page_changed"], expected)
+
     def test_get_commit_shas_for_path_uses_snapshot_ref(self):
         snapshot_sha = "b" * 40
         commit_sha = "a" * 40
@@ -154,6 +181,32 @@ class RepositoryHistoryTests(TestCase):
             "sha": snapshot_sha,
             "per_page": 51,
         })
+
+    @patch("git_gallery_app.services.github.get_commit_file_changes")
+    @patch("git_gallery_app.services.github.get_commit_shas_for_path")
+    def test_get_page_change_shas_keeps_add_modify_and_rename(
+        self, get_path_shas, get_file_changes
+    ):
+        shas = [f"{index:040x}" for index in range(4)]
+        get_path_shas.return_value = set(shas)
+        statuses = dict(zip(shas, ("added", "modified", "renamed", "removed")))
+        get_file_changes.side_effect = lambda _url, sha: {
+            "pages/about.html": statuses[sha]
+        }
+
+        selected = get_page_change_shas(
+            self.repo_url,
+            "pages/about.html",
+            ref="f" * 40,
+        )
+
+        self.assertEqual(selected, set(shas[:3]))
+        get_path_shas.assert_called_once_with(
+            self.repo_url,
+            "pages/about.html",
+            ref="f" * 40,
+        )
+        self.assertEqual(get_file_changes.call_count, 4)
 
     def test_fifty_commits_without_a_next_page_passes(self):
         result = self.check_history(self.make_response(self.make_commits(50)))

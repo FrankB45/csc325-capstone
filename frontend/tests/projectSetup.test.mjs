@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   findNewUpdateAttempt,
+  getPageCommits,
   isValidUpdateReview,
   postJSON,
   postJSONWithStatus,
@@ -90,6 +91,56 @@ test("AI commit choices are validated and returned in history order", async (t) 
   assert.deepEqual(selectedIds, commits.slice(2).map((commit) => commit.id));
   assert.equal(calls[0].path, "/api/repo/visual-commits/");
   assert.deepEqual(calls[0].body, { url: repositoryUrl });
+});
+
+test("page commit choices are returned in repository history order", async (t) => {
+  const commits = [
+    { sha: firstSha, id: firstSha },
+    { sha: secondSha, id: secondSha },
+  ];
+  const calls = mockRequests(t, [{ body: { commit_shas: [secondSha, firstSha] } }]);
+
+  const pageCommits = await getPageCommits(
+    repositoryUrl,
+    "pages/about.html",
+    secondSha,
+    commits
+  );
+
+  assert.deepEqual(pageCommits, commits);
+  assert.equal(calls[0].path, "/api/repo/page-commits/");
+  assert.deepEqual(calls[0].body, {
+    url: repositoryUrl,
+    page_path: "pages/about.html",
+    ref: secondSha,
+  });
+});
+
+test("page commit choices reject SHAs outside the repository history", async (t) => {
+  const commits = [{ sha: firstSha, id: firstSha }];
+  mockRequests(t, [{ body: { commit_shas: [secondSha] } }]);
+
+  await assert.rejects(
+    getPageCommits(repositoryUrl, "index.html", firstSha, commits),
+    /invalid commit history/
+  );
+});
+
+test("AI selection includes the selected page path when provided", async (t) => {
+  const commits = Array.from({ length: 11 }, (_, index) => {
+    const sha = index.toString(16).padStart(40, "0");
+    return { sha, id: sha };
+  });
+  const calls = mockRequests(t, [{
+    body: { selected_shas: commits.slice(0, 10).map((commit) => commit.sha) },
+  }]);
+
+  await selectVisualCommits(repositoryUrl, commits, undefined, "pages/about.html");
+
+  assert.deepEqual(calls[0].body, {
+    url: repositoryUrl,
+    page_path: "pages/about.html",
+  });
 });
 
 test("AI commit choices with unknown, duplicate, or wrong-count SHAs are rejected", async (t) => {

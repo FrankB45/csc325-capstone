@@ -6,7 +6,11 @@ from rest_framework.response import Response
 import requests
 
 from .commit_selection import SelectionError, default_selection, validate_selection
-from .services.github import get_commit_history, get_repository_information
+from .services.github import (
+    get_commit_history,
+    get_page_change_shas,
+    get_repository_information,
+)
 from .services.github import (
     get_repository_compatibility_report,
     get_repository_information,
@@ -132,6 +136,32 @@ def get_commits(request):
 
 
 @api_view(["POST"])
+def get_page_commits(request):
+    if not isinstance(request.data, dict):
+        return Response(
+            {"error": "Send a JSON object containing a url, page_path, and ref."},
+            status=400,
+        )
+
+    url = request.data.get("url")
+    page_path = request.data.get("page_path")
+    ref = request.data.get("ref")
+    if not isinstance(url, str) or not url.strip():
+        return Response({"error": "Enter a repository URL."}, status=400)
+    if not isinstance(page_path, str) or not page_path:
+        return Response({"error": "Include a valid page_path."}, status=400)
+    if not isinstance(ref, str):
+        return Response({"error": "Include the repository history ref."}, status=400)
+
+    try:
+        page_shas = get_page_change_shas(url.strip(), page_path, ref=ref)
+    except (requests.RequestException, ValueError) as error:
+        return _github_error(error)
+
+    return Response({"commit_shas": sorted(page_shas)})
+
+
+@api_view(["POST"])
 def select_visual_commits_view(request):
     if not isinstance(request.data, dict):
         return Response(
@@ -143,8 +173,17 @@ def select_visual_commits_view(request):
     if not isinstance(url, str) or not url.strip():
         return Response({"error": "Enter a repository URL."}, status=400)
 
+    page_path = request.data.get("page_path")
+    if page_path is not None and (
+        not isinstance(page_path, str) or not page_path
+    ):
+        return Response({"error": "The page_path must be a non-empty string."}, status=400)
+
     try:
-        selected_shas = select_visual_commits(url.strip())
+        if page_path is None:
+            selected_shas = select_visual_commits(url.strip())
+        else:
+            selected_shas = select_visual_commits(url.strip(), page_path=page_path)
     except ComparisonRequestError as error:
         return Response({"error": str(error), "code": error.code}, status=502)
     except (requests.RequestException, ValueError) as error:
@@ -186,6 +225,7 @@ def create_analysis(request):
             "snapshot_id": str(job.repo_snapshot_id),
             "status": job.status,
             "total_captures": len(job.captures),
+            "auto_select_commits": job.auto_select_commits,
         },
         status=202,
     )

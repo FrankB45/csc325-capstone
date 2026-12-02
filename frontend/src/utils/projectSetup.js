@@ -169,17 +169,56 @@ export async function prepareProjectSetup(url, signal) {
   };
 }
 
-export async function selectVisualCommits(url, commits, signal) {
+export async function getPageCommits(url, pagePath, ref, commits, signal) {
+  if (typeof url !== "string" || !url.trim()) {
+    throw new Error("This project has no saved repository URL to check.");
+  }
+  if (
+    typeof pagePath !== "string" ||
+    !pagePath ||
+    typeof ref !== "string" ||
+    !/^[0-9a-f]{40}$/.test(ref)
+  ) {
+    throw new Error("The selected page has invalid commit history information.");
+  }
+  if (!Array.isArray(commits) || commits.length === 0) {
+    throw new Error("There are no commits available for this project.");
+  }
+
+  const { commit_shas: commitShas } = await postJSON(
+    "/api/repo/page-commits/",
+    { url: url.trim(), page_path: pagePath, ref },
+    signal
+  );
+  const knownShas = commits.map((commit) => commit.sha);
+  if (
+    !Array.isArray(commitShas) ||
+    new Set(commitShas).size !== commitShas.length ||
+    commitShas.some((sha) => !knownShas.includes(sha))
+  ) {
+    throw new Error("The server returned invalid commit history for this page. Please try again.");
+  }
+
+  const selected = new Set(commitShas);
+  return commits.filter((commit) => selected.has(commit.sha));
+}
+
+export async function selectVisualCommits(url, commits, signal, pagePath) {
   if (typeof url !== "string" || !url.trim()) {
     throw new Error("This project has no saved repository URL to check.");
   }
   if (!Array.isArray(commits) || commits.length === 0) {
     throw new Error("There are no commits available to select.");
   }
+  if (pagePath !== undefined && (typeof pagePath !== "string" || !pagePath)) {
+    throw new Error("The selected page has invalid commit history information.");
+  }
 
+  const request = { url: url.trim() };
+  if (pagePath !== undefined) request.page_path = pagePath;
   const { selected_shas: selectedShas } = await postJSON(
     "/api/repo/visual-commits/",
-    { url: url.trim() },
+    request,
     signal
   );
   const expectedCount = Math.min(MAX_COMMITS, commits.length);

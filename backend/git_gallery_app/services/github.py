@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from urllib.parse import quote, urlparse
 import os
 import re
@@ -196,7 +197,31 @@ def get_commit_file_changes(repo_url: str, commit_sha: str) -> dict[str, str]:
     return changes
 
 
-def get_commit_visual_changes(repo_url: str, commit_sha: str) -> dict:
+def get_page_change_shas(
+    repo_url: str,
+    page_path: str,
+    *,
+    ref: str,
+    heartbeat: Callable[[], None] | None = None,
+) -> set[str]:
+    """Return commits that added, modified, or renamed a page in the pinned history."""
+    path_shas = get_commit_shas_for_path(repo_url, page_path, ref=ref)
+    changed_shas = set()
+    for sha in path_shas:
+        status = get_commit_file_changes(repo_url, sha).get(page_path)
+        if status in ("added", "modified", "renamed"):
+            changed_shas.add(sha)
+        if heartbeat is not None:
+            heartbeat()
+    return changed_shas
+
+
+def get_commit_visual_changes(
+    repo_url: str,
+    commit_sha: str,
+    *,
+    page_path: str | None = None,
+) -> dict:
     """Return bounded file-change metadata used to estimate visual impact."""
     if not isinstance(commit_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
         raise ValueError("Expected a full commit SHA.")
@@ -217,6 +242,7 @@ def get_commit_visual_changes(repo_url: str, commit_sha: str) -> dict:
     files = []
     additions = 0
     deletions = 0
+    page_changed = False
     for item in data["files"]:
         if not isinstance(item, dict):
             raise ValueError("GitHub returned a malformed changed file.")
@@ -238,6 +264,11 @@ def get_commit_visual_changes(repo_url: str, commit_sha: str) -> dict:
 
         additions += file_additions
         deletions += file_deletions
+        if (
+            filename == page_path
+            and status in ("added", "modified", "renamed")
+        ):
+            page_changed = True
         files.append({
             "path": filename[:200],
             "status": status,
@@ -254,7 +285,7 @@ def get_commit_visual_changes(repo_url: str, commit_sha: str) -> dict:
     visual_deletions = sum(item["deletions"] for item in visual_files)
     visual_files.sort(key=lambda item: (-item["changes"], item["path"]))
     files.sort(key=lambda item: (-item["changes"], item["path"]))
-    return {
+    result = {
         "files_changed": len(files),
         "additions": additions,
         "deletions": deletions,
@@ -263,6 +294,9 @@ def get_commit_visual_changes(repo_url: str, commit_sha: str) -> dict:
         "visual_deletions": visual_deletions,
         "files": (visual_files or files)[:8],
     }
+    if page_path is not None:
+        result["page_changed"] = page_changed
+    return result
 
 
 def check_repository_history(repo_url: str) -> dict:
