@@ -182,6 +182,41 @@ class RepositoryHistoryTests(TestCase):
             "per_page": 51,
         })
 
+    @patch("git_gallery_app.services.github.time.sleep")
+    def test_github_get_retries_transient_ssl_errors(self, sleep):
+        commit_sha = "a" * 40
+        self.mock_get.side_effect = [
+            requests.exceptions.SSLError("unexpected TLS EOF"),
+            self.make_response([{"sha": commit_sha}]),
+        ]
+
+        shas = get_commit_shas_for_path(
+            self.repo_url,
+            "index.html",
+            ref="b" * 40,
+        )
+
+        self.assertEqual(shas, {commit_sha})
+        self.assertEqual(self.mock_get.call_count, 2)
+        sleep.assert_called_once_with(0.5)
+
+    @patch("git_gallery_app.services.github.time.sleep")
+    def test_github_get_stops_after_bounded_transient_failures(self, sleep):
+        self.mock_get.side_effect = requests.exceptions.SSLError("unexpected TLS EOF")
+
+        with self.assertRaises(requests.exceptions.SSLError):
+            get_commit_shas_for_path(
+                self.repo_url,
+                "index.html",
+                ref="b" * 40,
+            )
+
+        self.assertEqual(self.mock_get.call_count, 5)
+        self.assertEqual(
+            [call.args[0] for call in sleep.call_args_list],
+            [0.5, 1.0, 2.0, 4.0],
+        )
+
     @patch("git_gallery_app.services.github.get_commit_file_changes")
     @patch("git_gallery_app.services.github.get_commit_shas_for_path")
     def test_get_page_change_shas_keeps_add_modify_and_rename(
@@ -318,10 +353,19 @@ class RepositoryHistoryTests(TestCase):
         self.assertEqual(result["history_status"], "unavailable")
         self.assertNotIn("commit_count", result)
 
-    def test_timeout_and_connection_failure_are_unavailable(self):
+    @patch("git_gallery_app.services.github.time.sleep")
+    def test_timeout_and_connection_failure_are_unavailable(self, _sleep):
         for error in (requests.Timeout(), requests.ConnectionError()):
             with self.subTest(error=type(error).__name__):
-                result = self.check_history(error)
+                self.mock_get.side_effect = [
+                    self.make_response(self.repository_data),
+                    error,
+                    error,
+                    error,
+                    error,
+                    error,
+                ]
+                result = check_repository_history(self.repo_url)
 
                 self.assertEqual(result["history_status"], "unavailable")
                 self.assertIn("Try again", result["reason"])

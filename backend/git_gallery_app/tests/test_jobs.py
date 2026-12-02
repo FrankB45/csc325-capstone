@@ -332,6 +332,25 @@ class JobTests(TransactionTestCase):
         self.assertIn("rate limit", saved_job.error_message.lower())
         self.assertEqual(saved_job.captures, [])
 
+    def test_ai_selection_reports_ssl_failures(self):
+        created_job = create_job(
+            self.snapshot,
+            "index.html",
+            auto_select_commits=True,
+        )
+        claimed_job = claim_next_job()
+
+        with patch(
+            "git_gallery_app.services.worker.select_visual_commits",
+            side_effect=requests.exceptions.SSLError("unexpected TLS EOF"),
+        ):
+            process_job(claimed_job, Mock())
+
+        saved_job = Job.objects.get(pk=created_job.pk)
+        self.assertEqual(saved_job.status, Job.Status.FAILED)
+        self.assertIn("secure HTTPS", saved_job.error_message)
+        self.assertEqual(saved_job.captures, [])
+
 
     def test_recovery_respects_a_new_heartbeat(self):
         for heartbeat_changes in (False, True):

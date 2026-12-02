@@ -215,12 +215,31 @@ def _select_job_commits(job: Job) -> bool:
         )
         _fail_selection(job, message)
         return False
-    except requests.RequestException:
+    except requests.exceptions.SSLError:
+        logger.exception("HTTPS connection to GitHub failed during AI commit selection")
+        _fail_selection(
+            job,
+            "Could not establish a secure HTTPS connection to GitHub after retries. "
+            "Check network or proxy settings and try again.",
+        )
+        return False
+    except requests.Timeout:
+        logger.exception("GitHub request timed out during AI commit selection")
+        _fail_selection(
+            job,
+            "GitHub did not respond before the commit-selection request timed out. Try again.",
+        )
+        return False
+    except requests.ConnectionError:
         logger.exception("GitHub request failed during AI commit selection")
         _fail_selection(
             job,
             "Could not connect to GitHub while retrieving commit changes. Try again.",
         )
+        return False
+    except requests.RequestException:
+        logger.exception("GitHub request failed during AI commit selection")
+        _fail_selection(job, "GitHub could not complete a commit-selection request. Try again.")
         return False
     except ValueError as error:
         _fail_selection(job, str(error))

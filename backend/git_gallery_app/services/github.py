@@ -2,14 +2,28 @@ from collections.abc import Callable
 from urllib.parse import quote, urlparse
 import os
 import re
+import time
 
 import requests
 
 MAX_HISTORY_COMMITS = 50
+GITHUB_REQUEST_ATTEMPTS = 5
+GITHUB_RETRY_BASE_SECONDS = 0.5
 VISUAL_FILE_EXTENSIONS = (
     ".html", ".htm", ".css", ".js", ".mjs", ".jsx", ".tsx",
     ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif",
 )
+
+
+def _github_get(url: str, **kwargs):
+    for attempt in range(GITHUB_REQUEST_ATTEMPTS):
+        try:
+            return requests.get(url, **kwargs)
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
+            if attempt == GITHUB_REQUEST_ATTEMPTS - 1:
+                raise
+            time.sleep(GITHUB_RETRY_BASE_SECONDS * (2 ** attempt))
+
 
 def github_headers() -> dict[str, str]:
     headers = {
@@ -53,7 +67,7 @@ def get_repository_information(repo_url: str) -> dict:
         f"{owner}/{repo}"
     )
 
-    response = requests.get(
+    response = _github_get(
         api_url,
         headers=github_headers(),
         timeout=10,
@@ -88,7 +102,7 @@ def get_commit_history(
     if ref is not None:
         params["sha"] = ref
 
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{owner}/{repo}/commits",
         headers=github_headers(),
         params=params,
@@ -132,7 +146,7 @@ def get_commit_shas_for_path(
         raise ValueError("Expected a non-empty repository path.")
 
     owner, repo = parse_github_url(repo_url)
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{quote(owner, safe='')}/"
         f"{quote(repo, safe='')}/commits",
         headers=github_headers(),
@@ -167,7 +181,7 @@ def get_commit_file_changes(repo_url: str, commit_sha: str) -> dict[str, str]:
         raise ValueError("Expected a full commit SHA.")
 
     owner, repo = parse_github_url(repo_url)
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{quote(owner, safe='')}/"
         f"{quote(repo, safe='')}/commits/{commit_sha}",
         headers=github_headers(),
@@ -227,7 +241,7 @@ def get_commit_visual_changes(
         raise ValueError("Expected a full commit SHA.")
 
     owner, repo = parse_github_url(repo_url)
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{quote(owner, safe='')}/"
         f"{quote(repo, safe='')}/commits/{commit_sha}",
         headers=github_headers(),
@@ -370,7 +384,7 @@ def _count_default_branch_commits(owner: str, repo: str, default_branch: str) ->
     history_reference = default_branch
 
     while True:
-        response = requests.get(
+        response = _github_get(
             api_url,
             headers=github_headers(),
             params={
@@ -519,7 +533,7 @@ def _get_default_branch_tree_sha(owner: str, repo: str, default_branch: str) -> 
     """Resolve the branch to a fixed tree before listing its files."""
     # The heads/ prefix identifies the branch even if a tag has the same name.
     branch_reference = quote(f"heads/{default_branch}", safe="")
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{owner}/{repo}/commits/{branch_reference}",
         headers=github_headers(),
         timeout=10,
@@ -540,7 +554,7 @@ def _get_default_branch_tree_sha(owner: str, repo: str, default_branch: str) -> 
 
 def _list_html_page_paths(owner: str, repo: str, tree_sha: str) -> list[str]:
     """Return sorted candidate paths only when the entire tree listing is usable."""
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{owner}/{repo}/git/trees/{tree_sha}",
         headers=github_headers(),
         params={"recursive": "1"},
@@ -657,7 +671,7 @@ def get_branch_revision(repo_url: str, branch: str) -> dict:
     owner, repo = parse_github_url(repo_url)
     reference = quote(f"heads/{branch}", safe="")
 
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{owner}/{repo}/commits/{reference}",
         headers=github_headers(),
         timeout=10,
