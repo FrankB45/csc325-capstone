@@ -69,6 +69,19 @@
   list-style: none;
 }
 
+.listContainer { position: relative; }
+.listLoading { min-height: 120px; opacity: 0.2; }
+.loadingOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--color-purple);
+}
+
 .row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;

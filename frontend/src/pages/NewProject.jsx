@@ -41,6 +41,7 @@ const NewProject = (props) => {
   const reviewNoticeId = useId();
 
   const requestRef = useRef(null);
+  const pageCommitsCacheRef = useRef(new Map());
 
   const { repository, error: lookupError, lookup, reset } = useRepositoryLookup();
   const [step, setStep] = useState(review ? "setup" : "url"); // "url" | "setup" | "creating"
@@ -83,6 +84,7 @@ const NewProject = (props) => {
     event.preventDefault();
     if (isUpdateReview || requestRef.current) return;
 
+    pageCommitsCacheRef.current.clear();
     const controller = new AbortController();
     requestRef.current = controller;
     setIsChecking(true);
@@ -106,6 +108,7 @@ const NewProject = (props) => {
       if (controller.signal.aborted) return;
 
       const defaultIds = preselectCommits(pageCommits);
+      pageCommitsCacheRef.current.set(setup.pagePath, pageCommits);
       setTitle(repo.name);
       setPages(setup.pages);
       setPagePath(setup.pagePath);
@@ -133,6 +136,18 @@ const NewProject = (props) => {
     }
     if (nextPagePath === pagePath || requestRef.current) return;
 
+    const cachedPageCommits = pageCommitsCacheRef.current.get(nextPagePath);
+    if (cachedPageCommits) {
+      const defaultIds = preselectCommits(cachedPageCommits);
+      setPagePath(nextPagePath);
+      setPageCommits(cachedPageCommits);
+      setDefaultSelectedIds(defaultIds);
+      setSelectedIds(defaultIds);
+      setIsAiAutoSelectRequested(false);
+      setError("");
+      return;
+    }
+
     const previousPagePath = pagePath;
     const controller = new AbortController();
     requestRef.current = controller;
@@ -150,6 +165,7 @@ const NewProject = (props) => {
       );
       if (controller.signal.aborted) return;
 
+      pageCommitsCacheRef.current.set(nextPagePath, nextPageCommits);
       const defaultIds = preselectCommits(nextPageCommits);
       setPageCommits(nextPageCommits);
       setDefaultSelectedIds(defaultIds);
@@ -322,6 +338,7 @@ const NewProject = (props) => {
     setSelectedIds([]);
     setDefaultSelectedIds([]);
     setPageCommits([]);
+    pageCommitsCacheRef.current.clear();
     setIsAiAutoSelectRequested(false);
     setIsLoadingPageCommits(false);
     reset();
@@ -424,6 +441,7 @@ const NewProject = (props) => {
             }}
             disabled={isLocked || isLoadingPageCommits || isAiAutoSelectRequested}
             aiSelectionPending={isAiAutoSelectRequested}
+            loading={isLoadingPageCommits}
             onAiSelect={
               !isUpdateReview && pageCommits.length > MAX_COMMITS && !isAiAutoSelectRequested
                 ? handleAiCommitSelection
