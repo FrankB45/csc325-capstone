@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { apiFetch } from "../utils/api.js";
 
 const FALLBACK_ERROR =
   "Link is either invalid or repository is set to private. Please try again.";
@@ -31,7 +32,7 @@ export function useRepositoryLookup() {
     setError("");
 
     try {
-      const response = await fetch("/api/repo/info/", {
+      const response = await apiFetch("/api/repo/info/", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ url }),

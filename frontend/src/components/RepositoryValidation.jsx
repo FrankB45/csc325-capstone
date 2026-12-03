@@ -1,5 +1,6 @@
 import { useState } from "react"
 import RepositoryCompatibilityReport from "./RepositoryCompatibilityReport"
+import { apiFetch } from "../utils/api.js"
 
 export default function RepositoryValidation() {
     const [url, setUrl] = useState("")
@@ -25,7 +26,7 @@ export default function RepositoryValidation() {
         setIsLoading(true);
 
         try {
-            const response = await fetch("/api/repo/info/", {
+            const response = await apiFetch("/api/repo/info/", {
                 method: "POST",
                 headers: {
                 "Content-Type": "application/json",
@@ -46,7 +47,7 @@ export default function RepositoryValidation() {
 
             let compatibilityResponse;
             try {
-                compatibilityResponse = await fetch("/api/repo/compatibility/", {
+                compatibilityResponse = await apiFetch("/api/repo/compatibility/", {
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",

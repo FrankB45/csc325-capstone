@@ -25,6 +25,7 @@ import {
 } from "../utils/updateAttempt.js";
 import styles from "./ProjectTimeline.module.css";
 import Toolbox from "../components/Toolbox/Toolbox.jsx";
+import { apiFetch, apiUrl } from "../utils/api.js";
 
 const FULL_SCREENSHOT_VIEW_WIDTH = 1100;
 const COMPARISON_PANEL_WIDTH = 760;
@@ -57,8 +58,7 @@ const canvasToBlob = (canvas) => new Promise((resolve, reject) => {
   }, "image/png");
 });
 
-const savePng = async (canvas, filename) => {
-  const blob = await canvasToBlob(canvas);
+const downloadBlob = (blob, filename) => {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -69,13 +69,22 @@ const savePng = async (canvas, filename) => {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-const saveScreenshot = (src, filename) => {
-  const link = document.createElement("a");
-  link.href = src;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
+const savePng = async (canvas, filename) => {
+  downloadBlob(await canvasToBlob(canvas), filename);
+};
+
+const saveScreenshot = async (src, filename) => {
+  const response = await apiFetch(src);
+  if (!response.ok) {
+    throw new Error(`Could not download the screenshot (HTTP ${response.status}).`);
+  }
+
+  const blob = await response.blob();
+  if (blob.type.split(";")[0] !== "image/png") {
+    throw new Error("The screenshot URL did not return a PNG image.");
+  }
+
+  downloadBlob(blob, filename);
 };
 
 const captureProjectPage = async (fullScreenshotCommits = []) => {
@@ -472,7 +481,7 @@ const selectedPage =
     setCommitGrouping({ status: "loading" });
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `/api/jobs/${encodeURIComponent(analysis.job_id)}/groups/`,
         { method: "POST", signal: controller.signal },
       );
@@ -582,7 +591,7 @@ const selectedPage =
     setIsSwitchingPage(true);
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `/api/jobs/${encodeURIComponent(analysis.job_id)}/pages/`,
         {
           method: "POST",
@@ -675,8 +684,8 @@ const selectedPage =
 
       if (type === "commit") {
         if (!commitToExport?.image) throw new Error("Select a commit with a screenshot to download.");
-        saveScreenshot(commitToExport.image, `${project.id}-${commitToExport.sha}.png`);
-        setDownloadDialogOpen(false);
+          await saveScreenshot(commitToExport.image, `${project.id}-${commitToExport.sha}.png`);        
+          setDownloadDialogOpen(false);
         return;
       } else if (type === "comparison") {
         if (shown.length !== 2 || shown.some((commit) => !commit.image)) {
@@ -1013,7 +1022,7 @@ const ProjectTimelineLoader = ({ projectId }) => {
   const commits = project.analysis.commits.map((commit) => ({
     ...commit,
     id: commit.sha,
-    image: commit.screenshot_url,
+    image: apiUrl(commit.screenshot_url),
   }));
 
   return (

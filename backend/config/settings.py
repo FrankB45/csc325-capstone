@@ -14,6 +14,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from django.core.exceptions import ImproperlyConfigured
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -25,27 +27,46 @@ SYSTEM_PROMPT_PATH = os.getenv(
     "git_gallery_app/prompts/system_prompt_v2.txt",
 ).strip()
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
+# Environment configuration options for deployment 
+DJANGO_ENV = os.getenv("DJANGO_ENV", "development").strip().lower()
+if DJANGO_ENV not in {"development", "production"}:
+    raise ImproperlyConfigured("DJANGO_ENV must be development or production.")
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-()0=$#sn83b-3*3s%qjpv(#67!8)62p$k_gj^bm!%j98ux65af'
+DEBUG = DJANGO_ENV == "development"
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
 
-ALLOWED_HOSTS = []
+def deployment_value(name, local_default):
+    value = os.getenv(name, "").strip()
+    if value:
+        return value
+    if DEBUG:
+        return local_default
+    raise ImproperlyConfigured(f"Set {name} in the production environment.")
+
+
+def comma_list(value):
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+SECRET_KEY = deployment_value("DJANGO_SECRET_KEY", "django-insecure-local-dev-only")
+ALLOWED_HOSTS = comma_list(
+    deployment_value("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,[::1]")
+)
+CORS_ALLOWED_ORIGINS = comma_list(os.getenv("DJANGO_CORS_ALLOWED_ORIGINS", ""))
+CORS_URLS_REGEX = r"^/api/.*$"
 
 
 # Application definition
 
 INSTALLED_APPS = [
+    "corsheaders",
     "django_mongodb_backend",
     "rest_framework",
     "git_gallery_app.apps.GitGalleryAppConfig",
 ]
 
 MIDDLEWARE = [
+    "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.middleware.common.CommonMiddleware",
 ]
@@ -60,8 +81,8 @@ WSGI_APPLICATION = "config.wsgi.application"
 DATABASES = {
     "default": {
         "ENGINE": "django_mongodb_backend",
-        "HOST": "mongodb://localhost:27017/",
-        "NAME": "git_gallery",
+        "HOST": deployment_value("MONGODB_URI", "mongodb://localhost:27017/"),
+        "NAME": os.getenv("MONGODB_NAME") or "git_gallery",
     },
 }
 
@@ -95,7 +116,7 @@ USE_I18N = True
 
 USE_TZ = True
 # Where the worker saves screenshots. The database stores paths relative to this folder.
-SCREENSHOT_ROOT = BASE_DIR / "screenshots"
+SCREENSHOT_ROOT = (BASE_DIR / (os.getenv("SCREENSHOT_ROOT") or "screenshots")).resolve()
 
 LOGGING = {
     "version": 1,
