@@ -1,4 +1,5 @@
 import { MAX_COMMITS, MIN_COMMITS } from "./commits.js";
+import { apiFetch } from "./api.js";
 
 const INVALID_SETUP =
   "The server returned incomplete or invalid setup information. Please try again.";
@@ -30,7 +31,7 @@ export async function postJSONWithStatus(path, body, signal) {
 
   let response;
   try {
-    response = await fetch(path, {
+    response = await apiFetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -256,7 +257,7 @@ export async function findNewUpdateAttempt(projectId, knownAttemptJobId, signal)
   let data;
 
   try {
-    const response = await fetch("/api/projects/" + encodeURIComponent(projectId) + "/", { signal });
+    const response = await apiFetch("/api/projects/" + encodeURIComponent(projectId) + "/", { signal });
     data = await response.json();
     if (!response.ok) throw new Error(failureMessage);
   } catch (error) {

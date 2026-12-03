@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { isUpdateInProgress } from "../utils/updateAttempt.js";
+import { apiFetch, apiUrl } from "../utils/api.js";
 
 export function useProjects() {
   const [state, setState] = useState({
@@ -9,7 +10,7 @@ export function useProjects() {
   });
 
   const removeProject = useCallback(async (id) => {
-    const response = await fetch(`/api/projects/${id}/`, { method: "DELETE" });
+    const response = await apiFetch(`/api/projects/${id}/`, { method: "DELETE" });
 
     // 404 means it's already gone, so just drop it from the list.
     if (!response.ok && response.status !== 404) {
@@ -34,7 +35,7 @@ export function useProjects() {
 
     async function loadProjects() {
       try {
-        const response = await fetch("/api/projects/", {
+        const response = await apiFetch("/api/projects/", {
           signal: controller.signal,
         });
         const data = await response.json();
@@ -51,7 +52,7 @@ export function useProjects() {
           ...project,
           lastModified: project.updated_at,
           commitCount: project.progress.total,
-          thumbnail: project.thumbnail_url,
+          thumbnail: apiUrl(project.thumbnail_url),
         }));
 
         setState({

@@ -25,6 +25,7 @@ import {
 } from "../utils/updateAttempt.js";
 import styles from "./ProjectTimeline.module.css";
 import Toolbox from "../components/Toolbox/Toolbox.jsx";
+import { apiFetch, apiUrl } from "../utils/api.js";
 
 const FULL_SCREENSHOT_VIEW_WIDTH = 1100;
 const COMPARISON_PANEL_WIDTH = 760;
@@ -472,7 +473,7 @@ const selectedPage =
     setCommitGrouping({ status: "loading" });
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `/api/jobs/${encodeURIComponent(analysis.job_id)}/groups/`,
         { method: "POST", signal: controller.signal },
       );
@@ -582,7 +583,7 @@ const selectedPage =
     setIsSwitchingPage(true);
 
     try {
-      const response = await fetch(
+      const response = await apiFetch(
         `/api/jobs/${encodeURIComponent(analysis.job_id)}/pages/`,
         {
           method: "POST",
@@ -1007,7 +1008,7 @@ const ProjectTimelineLoader = ({ projectId }) => {
   const commits = project.analysis.commits.map((commit) => ({
     ...commit,
     id: commit.sha,
-    image: commit.screenshot_url,
+    image: apiUrl(commit.screenshot_url),
   }));
 
   return (

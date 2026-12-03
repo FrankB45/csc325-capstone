@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { isUpdateInProgress } from "../utils/updateAttempt.js";
+import { apiFetch } from "../utils/api.js";
 
 export function useProject(projectId) {
   const [project, setProject] = useState(null);
@@ -15,7 +16,7 @@ export function useProject(projectId) {
 
     async function loadProject() {
       try {
-        const response = await fetch(`/api/projects/${projectId}/`, {
+        const response = await apiFetch(`/api/projects/${projectId}/`, {
           signal: controller.signal,
         });
 

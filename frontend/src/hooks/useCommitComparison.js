@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { apiFetch } from "../utils/api.js";
 
 const pending = (status) => status === "queued" || status === "processing";
 const detailUrl = (id) => `/api/comparisons/${encodeURIComponent(id)}/`;
@@ -16,7 +17,7 @@ export function useCommitComparison() {
 
     async function load(url, options) {
       try {
-        const response = await fetch(url, {
+        const response = await apiFetch(url, {
           ...options,
           signal: controller.signal,
         });
