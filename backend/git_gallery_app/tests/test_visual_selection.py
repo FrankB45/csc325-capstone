@@ -247,6 +247,7 @@ class VisualCommitLlmTests(SimpleTestCase):
         response = SimpleNamespace(
             status_code=401,
             request=SimpleNamespace(),
+            headers={},
         )
         with patch("git_gallery_app.services.llm.OpenAI") as openai:
             client = openai.return_value.__enter__.return_value

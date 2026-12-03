@@ -19,7 +19,7 @@ def _github_get(url: str, **kwargs):
     for attempt in range(GITHUB_REQUEST_ATTEMPTS):
         try:
             return requests.get(url, **kwargs)
-        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
+        except requests.exceptions.SSLError:
             if attempt == GITHUB_REQUEST_ATTEMPTS - 1:
                 raise
             time.sleep(GITHUB_RETRY_BASE_SECONDS * (2 ** attempt))

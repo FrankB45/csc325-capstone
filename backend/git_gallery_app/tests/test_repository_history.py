@@ -353,16 +353,12 @@ class RepositoryHistoryTests(TestCase):
         self.assertEqual(result["history_status"], "unavailable")
         self.assertNotIn("commit_count", result)
 
-    @patch("git_gallery_app.services.github.time.sleep")
-    def test_timeout_and_connection_failure_are_unavailable(self, _sleep):
+
+    def test_timeout_and_connection_failure_are_unavailable(self):
         for error in (requests.Timeout(), requests.ConnectionError()):
             with self.subTest(error=type(error).__name__):
                 self.mock_get.side_effect = [
                     self.make_response(self.repository_data),
-                    error,
-                    error,
-                    error,
-                    error,
                     error,
                 ]
                 result = check_repository_history(self.repo_url)
