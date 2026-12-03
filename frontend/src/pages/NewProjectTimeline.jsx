@@ -58,8 +58,7 @@ const canvasToBlob = (canvas) => new Promise((resolve, reject) => {
   }, "image/png");
 });
 
-const savePng = async (canvas, filename) => {
-  const blob = await canvasToBlob(canvas);
+const downloadBlob = (blob, filename) => {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -70,13 +69,22 @@ const savePng = async (canvas, filename) => {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-const saveScreenshot = (src, filename) => {
-  const link = document.createElement("a");
-  link.href = src;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
+const savePng = async (canvas, filename) => {
+  downloadBlob(await canvasToBlob(canvas), filename);
+};
+
+const saveScreenshot = async (src, filename) => {
+  const response = await apiFetch(src);
+  if (!response.ok) {
+    throw new Error(`Could not download the screenshot (HTTP ${response.status}).`);
+  }
+
+  const blob = await response.blob();
+  if (blob.type.split(";")[0] !== "image/png") {
+    throw new Error("The screenshot URL did not return a PNG image.");
+  }
+
+  downloadBlob(blob, filename);
 };
 
 const captureProjectPage = async (fullScreenshotCommits = []) => {
@@ -676,8 +684,8 @@ const selectedPage =
 
       if (type === "commit") {
         if (!commitToExport?.image) throw new Error("Select a commit with a screenshot to download.");
-        saveScreenshot(commitToExport.image, `${project.id}-${commitToExport.sha}.png`);
-        setDownloadDialogOpen(false);
+          await saveScreenshot(commitToExport.image, `${project.id}-${commitToExport.sha}.png`);        
+          setDownloadDialogOpen(false);
         return;
       } else if (type === "comparison") {
         if (shown.length !== 2 || shown.some((commit) => !commit.image)) {

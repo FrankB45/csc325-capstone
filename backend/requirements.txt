@@ -5,6 +5,7 @@ certifi==2026.10.23
 charset-normalizer==3.5.2
 dictlib==1.1.5
 Django==6.0.9
+django-cors-headers==4.9.0
 django-mongodb-backend==6.0.4
 djangorestframework==3.18.3
 dnspython==2.8.0
