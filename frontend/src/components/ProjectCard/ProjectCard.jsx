@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 import { Link } from "react-router-dom";
 import DetailsButton from "../DetailsButton/DetailsButton.jsx";
 import LoadingDots from "../LoadingDots/LoadingDots.jsx";
+import Spinner from "../Spinner/Spinner.jsx";
 import trashCanIcon from "../../assets/trash-can.svg";
 import { formatDate } from "../../utils/format.js";
 import {
@@ -11,8 +12,18 @@ import {
 } from "../../utils/updateAttempt.js";
 import styles from "./ProjectCard.module.css";
 
-const ProjectThumbnail = ({ url }) => {
+const ProjectThumbnail = ({ url, loading }) => {
   const [failed, setFailed] = useState(false);
+
+  if (loading) {
+    return (
+      <span className={styles.frame}>
+        <span className={styles.previewLoading}>
+          <Spinner size={40} label="Loading project preview" />
+        </span>
+      </span>
+    );
+  }
 
   if (!url || failed) {
     return (
@@ -55,15 +66,26 @@ const ProjectCard = ({ project, onDelete }) => {
     ? `${project.repository_owner}/${project.repository_name}`
     : null;
   const projectPath = `/projects/${project.id}/timeline`;
+  const selectionPending = project.selection_pending;
+  const timelinePartiallyReady =
+    ["queued", "processing"].includes(project.status) &&
+    project.progress.total > 0 &&
+    project.progress.processed < project.progress.total;
+  const previewLoading = selectionPending ||
+    (["queued", "processing"].includes(project.status) && !project.thumbnail);
 
   return (
     <article className={styles.card}>
       <div className={styles.text}>
         <div className={styles.headingRow}>
           <h2 className={`${styles.name} ${styles.truncate}`} title={project.name}>
-            <Link to={projectPath} className={styles.nameLink}>
-              {project.name}
-            </Link>
+            {selectionPending ? (
+              <span className={styles.nameLink}>{project.name}</span>
+            ) : (
+              <Link to={projectPath} className={styles.nameLink}>
+                {project.name}
+              </Link>
+            )}
           </h2>
           {onDelete && (
             <button
@@ -87,15 +109,23 @@ const ProjectCard = ({ project, onDelete }) => {
           </p>
         )}
         <p className={styles.meta}>Last modified: {formatDate(project.lastModified)}</p>
-        <p className={styles.meta}># of Commits: {project.commitCount}</p>
         <p className={styles.meta}>
-          Status: {project.status ? project.status.replaceAll("_", " ") : "No analysis yet"}
+          # of Commits: {project.selection_pending ? "Selecting…" : project.commitCount}
         </p>
         <p className={styles.meta}>
-          {project.progress.processed} / {project.progress.total} processed
-          {" · "}
-          {project.progress.failed} failed
+          Status: {project.selection_pending
+            ? "selecting commits with AI"
+            : project.status ? project.status.replaceAll("_", " ") : "No analysis yet"}
         </p>
+        <div className={styles.progressSlot}>
+          {!project.selection_pending && (
+            <p className={styles.meta}>
+              {project.progress.processed} / {project.progress.total} processed
+              {" · "}
+              {project.progress.failed} failed
+            </p>
+          )}
+        </div>
         {/* The values above describe the displayed analysis; a newer update is shown separately. */}
         {isUpdateInProgress(project.update_attempt) && (
           <p className={styles.meta}>
@@ -108,16 +138,24 @@ const ProjectCard = ({ project, onDelete }) => {
           )}
       </div>
 
-      <Link
-        to={projectPath}
-        className={styles.frameLink}
-        aria-label={`Open ${project.name}`}
-      >
-        <ProjectThumbnail
-          key={project.thumbnail || "no-thumbnail"}
-          url={project.thumbnail}
-        />
-      </Link>
+      {selectionPending ? (
+        <div className={`${styles.frameLink} ${styles.frameLinkPending}`} aria-busy="true">
+          <ProjectThumbnail loading />
+        </div>
+      ) : (
+        <Link
+          to={projectPath}
+          className={styles.frameLink}
+          aria-label={`Open ${project.name}`}
+          aria-busy={previewLoading || undefined}
+        >
+          <ProjectThumbnail
+            key={project.thumbnail || "no-thumbnail"}
+            url={project.thumbnail}
+            loading={previewLoading}
+          />
+        </Link>
+      )}
 
       <div className={styles.details}>
         <DetailsButton expanded={open} controls={detailsId} onClick={() => setOpen((o) => !o)} />
@@ -139,6 +177,12 @@ const ProjectCard = ({ project, onDelete }) => {
           </div>
         )}
       </div>
+
+      {timelinePartiallyReady && (
+        <p className={styles.readyNotice} role="status">
+          Timeline ready to view — screenshots are still processing.
+        </p>
+      )}
     </article>
   );
 };

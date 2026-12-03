@@ -735,6 +735,12 @@ const selectedPage =
           {selectedPage ? ` · HTML page: ${selectedPage}` : ""}
         </p>
 
+        {analysis.selection_pending && (
+          <p role="status" data-export-ignore>
+            AI is selecting up to 10 commits changed on this page. Screenshots will be captured after the selection is ready.
+          </p>
+        )}
+
         {analysis.error_message && (
           <p role="alert" data-export-ignore>{analysis.error_message}</p>
         )}

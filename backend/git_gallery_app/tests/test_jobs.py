@@ -1,10 +1,12 @@
 from datetime import timedelta
 from unittest.mock import Mock, patch
 
+import requests
 from django.test import TransactionTestCase
 from django.utils import timezone
 
 from ..models import Capture, Commit, Job, Project, RepositorySnapshot
+from ..services.llm import ComparisonRequestError
 from ..services.jobs import (
     claim_next_job,
     create_job,
@@ -85,6 +87,18 @@ class JobTests(TransactionTestCase):
 
                 saved_job = Job.objects.get(pk=job.pk)
                 self.assertEqual(len(saved_job.captures), count)
+
+    def test_create_job_persists_ai_decision_before_captures_are_selected(self):
+        job = create_job(
+            self.snapshot,
+            "index.html",
+            auto_select_commits=True,
+        )
+
+        saved_job = Job.objects.get(pk=job.pk)
+        self.assertTrue(saved_job.auto_select_commits)
+        self.assertEqual(saved_job.captures, [])
+        self.assertEqual(saved_job.status, Job.Status.QUEUED)
 
     def test_invalid_selections_do_not_create_jobs(self):
         cases = [
@@ -240,6 +254,102 @@ class JobTests(TransactionTestCase):
                     else:
                         self.assertEqual(capture.error_message, outcome["error"])
                         self.assertEqual(capture.screenshot_path, "")
+
+    @patch("git_gallery_app.services.worker.select_visual_commits")
+    def test_ai_selection_is_persisted_before_capture_processing(self, select_commits):
+        created_job = create_job(
+            self.snapshot,
+            "index.html",
+            auto_select_commits=True,
+        )
+        select_commits.return_value = [self.shas[8], self.shas[2]]
+        claimed_job = claim_next_job()
+        observed_captures = []
+
+        def capture_version(_spec):
+            persisted = Job.objects.get(pk=created_job.pk)
+            observed_captures.append([capture.commit_sha for capture in persisted.captures])
+            return {"ok": True}
+
+        process_job(claimed_job, capture_version)
+
+        saved_job = Job.objects.get(pk=created_job.pk)
+        self.assertEqual(
+            [capture.commit_sha for capture in saved_job.captures],
+            [self.shas[2], self.shas[8]],
+        )
+        self.assertEqual(observed_captures, [[self.shas[2], self.shas[8]]] * 2)
+        select_commits.assert_called_once()
+        selection_request = select_commits.call_args.kwargs
+        self.assertEqual(selection_request["page_path"], "index.html")
+        self.assertEqual(selection_request["ref"], self.snapshot.head_sha)
+        self.assertEqual(
+            [commit["sha"] for commit in selection_request["history"]],
+            self.shas,
+        )
+        self.assertEqual(saved_job.status, Job.Status.COMPLETE)
+
+    @patch(
+        "git_gallery_app.services.worker.select_visual_commits",
+        side_effect=ComparisonRequestError("openai_authentication", "AI key is invalid."),
+    )
+    def test_ai_selection_failure_fails_the_job_before_capture(self, _select_commits):
+        created_job = create_job(
+            self.snapshot,
+            "index.html",
+            auto_select_commits=True,
+        )
+        claimed_job = claim_next_job()
+        capture_version = Mock()
+
+        process_job(claimed_job, capture_version)
+
+        saved_job = Job.objects.get(pk=created_job.pk)
+        self.assertEqual(saved_job.status, Job.Status.FAILED)
+        self.assertEqual(saved_job.error_message, "AI key is invalid.")
+        self.assertEqual(saved_job.captures, [])
+        capture_version.assert_not_called()
+
+    def test_ai_selection_reports_github_rate_limit_failures(self):
+        created_job = create_job(
+            self.snapshot,
+            "index.html",
+            auto_select_commits=True,
+        )
+        response = requests.Response()
+        response.status_code = 403
+        response.headers["X-RateLimit-Remaining"] = "0"
+        claimed_job = claim_next_job()
+
+        with patch(
+            "git_gallery_app.services.worker.select_visual_commits",
+            side_effect=requests.HTTPError(response=response),
+        ):
+            process_job(claimed_job, Mock())
+
+        saved_job = Job.objects.get(pk=created_job.pk)
+        self.assertEqual(saved_job.status, Job.Status.FAILED)
+        self.assertIn("rate limit", saved_job.error_message.lower())
+        self.assertEqual(saved_job.captures, [])
+
+    def test_ai_selection_reports_ssl_failures(self):
+        created_job = create_job(
+            self.snapshot,
+            "index.html",
+            auto_select_commits=True,
+        )
+        claimed_job = claim_next_job()
+
+        with patch(
+            "git_gallery_app.services.worker.select_visual_commits",
+            side_effect=requests.exceptions.SSLError("unexpected TLS EOF"),
+        ):
+            process_job(claimed_job, Mock())
+
+        saved_job = Job.objects.get(pk=created_job.pk)
+        self.assertEqual(saved_job.status, Job.Status.FAILED)
+        self.assertIn("secure HTTPS", saved_job.error_message)
+        self.assertEqual(saved_job.captures, [])
 
 
     def test_recovery_respects_a_new_heartbeat(self):

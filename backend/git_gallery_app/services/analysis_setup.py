@@ -60,7 +60,8 @@ def _get_update_project(project_id, source_job_id):
 
 
 def start_analysis(
-    url, page_path, commit_shas, name="", project_id=None, source_job_id=None,
+    url, page_path, commit_shas=None, name="", project_id=None, source_job_id=None,
+    auto_select_commits=False,
 ):
     if (project_id is None) != (source_job_id is None):
         raise AnalysisSetupError("Include both the project ID and saved analysis ID for an update.")
@@ -80,10 +81,12 @@ def start_analysis(
     )
 
     history = get_commit_history(url, ref=revision["head_sha"])
-    selected = validate_selection(
-        commit_shas,
-        [item["sha"] for item in history],
-    )
+    selected = None
+    if not auto_select_commits:
+        selected = validate_selection(
+            commit_shas,
+            [item["sha"] for item in history],
+        )
 
     pages = _list_html_page_paths(owner, repo, revision["tree_sha"])
     homepages = [
@@ -158,7 +161,12 @@ def start_analysis(
     snapshot.project = project
     snapshot.save()
 
-    return create_job(snapshot, page_path, selected)
+    return create_job(
+        snapshot,
+        page_path,
+        selected,
+        auto_select_commits=auto_select_commits,
+    )
 
 
 def start_page_analysis(source_job_id, page_path):

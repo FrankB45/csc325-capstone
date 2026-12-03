@@ -13,7 +13,10 @@ class CreateAnalysisSerializer(serializers.Serializer):
         child=serializers.RegexField(r"\A[0-9a-f]{40}\Z"),
         min_length=1,
         max_length=10,
+        required=False,
     )
+
+    auto_select_commits = serializers.BooleanField(default=False)
 
     name = serializers.CharField(
         max_length=200,
@@ -26,6 +29,16 @@ class CreateAnalysisSerializer(serializers.Serializer):
     source_job_id = serializers.RegexField(r"\A[0-9a-fA-F]{24}\Z", required=False)
 
     def validate(self, attrs):
+        if attrs["auto_select_commits"]:
+            if "commit_shas" in attrs:
+                raise serializers.ValidationError({
+                    "commit_shas": "Omit commit_shas when requesting AI selection.",
+                })
+        elif "commit_shas" not in attrs:
+            raise serializers.ValidationError({
+                "commit_shas": "Select commits or request AI selection.",
+            })
+
         if "project_id" in attrs and "source_job_id" not in attrs:
             raise serializers.ValidationError({
                 "source_job_id": "Include the saved analysis being updated.",

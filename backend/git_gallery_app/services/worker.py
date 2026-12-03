@@ -6,12 +6,15 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import requests
 from django.conf import settings
 from django.utils import timezone
 
 from ..capture.spec import CaptureSpec
 from ..models import Capture, Job
 from .github import parse_github_url
+from .llm import ComparisonRequestError
+from .visual_selection import select_visual_commits
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +36,7 @@ def final_status(captures: list[Capture]) -> str:
     if any(capture.status not in finished_statuses for capture in captures):
         raise ValueError("final_status() was called before every capture finished.")
 
-    # create_job() never allows 0 captures, but be safe anyway.
+    # AI-selection jobs populate captures before final_status runs.
     if not captures:
         return Job.Status.FAILED
 
@@ -111,7 +114,11 @@ def _run_capture_process(spec: CaptureSpec) -> dict:
 
 
 def process_job(job: Job, run_capture=run_capture_in_child) -> None:
-    """Capture every commit in a claimed job, saving progress after each step."""
+    """Select commits when needed, then capture each one while saving progress."""
+    if job.auto_select_commits and not job.captures:
+        if not _select_job_commits(job):
+            return
+
     owner, repo = parse_github_url(job.repo_snapshot.repository_url)
 
     for capture in job.captures:
@@ -152,6 +159,124 @@ def process_job(job: Job, run_capture=run_capture_in_child) -> None:
     job.status = final_status(job.captures)
     job.completed_at = timezone.now()
     job.save(update_fields=["status", "completed_at"])
+
+def _select_job_commits(job: Job) -> bool:
+    history = [
+        {"sha": commit.sha, "message": commit.message}
+        for commit in sorted(job.repo_snapshot.commits, key=lambda item: item.position)
+    ]
+    try:
+        selected_shas = select_visual_commits(
+            job.repo_snapshot.repository_url,
+            page_path=job.page_path,
+            history=history,
+            ref=job.repo_snapshot.head_sha,
+            heartbeat=lambda: _save_heartbeat(job),
+        )
+    except ComparisonRequestError as error:
+        _fail_selection(job, str(error))
+        return False
+    except requests.HTTPError as error:
+        response = error.response
+        status_code = response.status_code if response is not None else None
+        remaining = (
+            response.headers.get("X-RateLimit-Remaining")
+            if response is not None
+            else None
+        )
+        rate_limited = (
+            status_code == 429
+            or (
+                status_code == 403
+                and (
+                    remaining == "0"
+                    or (
+                        response is not None
+                        and "rate limit" in response.text.lower()
+                    )
+                )
+            )
+        )
+        if rate_limited:
+            message = "GitHub's API rate limit was reached while selecting commits. Try again later."
+        elif status_code == 401:
+            message = "GitHub rejected the backend token while retrieving commit changes. Check GITHUB_TOKEN."
+        elif status_code == 403:
+            message = "GitHub denied access to commit changes. Check repository access and the backend GitHub token."
+        elif status_code is not None:
+            message = f"GitHub returned HTTP {status_code} while retrieving commit changes. Try again."
+        else:
+            message = "GitHub rejected the request for commit changes. Try again."
+        logger.warning(
+            "GitHub request failed during AI commit selection (status=%s, rate-limit remaining=%s)",
+            status_code,
+            remaining,
+            exc_info=True,
+        )
+        _fail_selection(job, message)
+        return False
+    except requests.exceptions.SSLError:
+        logger.exception("HTTPS connection to GitHub failed during AI commit selection")
+        _fail_selection(
+            job,
+            "Could not establish a secure HTTPS connection to GitHub after retries. "
+            "Check network or proxy settings and try again.",
+        )
+        return False
+    except requests.Timeout:
+        logger.exception("GitHub request timed out during AI commit selection")
+        _fail_selection(
+            job,
+            "GitHub did not respond before the commit-selection request timed out. Try again.",
+        )
+        return False
+    except requests.ConnectionError:
+        logger.exception("GitHub request failed during AI commit selection")
+        _fail_selection(
+            job,
+            "Could not connect to GitHub while retrieving commit changes. Try again.",
+        )
+        return False
+    except requests.RequestException:
+        logger.exception("GitHub request failed during AI commit selection")
+        _fail_selection(job, "GitHub could not complete a commit-selection request. Try again.")
+        return False
+    except ValueError as error:
+        _fail_selection(job, str(error))
+        return False
+
+    commits_by_sha = {commit.sha: commit for commit in job.repo_snapshot.commits}
+    if (
+        not selected_shas
+        or len(selected_shas) > 10
+        or len(selected_shas) != len(set(selected_shas))
+        or any(sha not in commits_by_sha for sha in selected_shas)
+    ):
+        _fail_selection(job, "AI could not select any commits that changed the selected page.")
+        return False
+
+    selected_commits = sorted(
+        (commits_by_sha[sha] for sha in selected_shas),
+        key=lambda commit: commit.position,
+    )
+    job.captures = [
+        Capture(commit_sha=commit.sha, position=position)
+        for position, commit in enumerate(selected_commits)
+    ]
+    _save_progress(job)
+    return True
+
+
+def _fail_selection(job: Job, message: str) -> None:
+    job.status = Job.Status.FAILED
+    job.error_message = message
+    job.completed_at = timezone.now()
+    job.save(update_fields=["status", "error_message", "completed_at"])
+
+
+def _save_heartbeat(job: Job) -> None:
+    job.heartbeat_at = timezone.now()
+    job.save(update_fields=["heartbeat_at"])
 
 
 def _save_progress(job: Job) -> None:

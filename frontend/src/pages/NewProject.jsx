@@ -6,9 +6,10 @@ import CancelButton from "../components/CancelButton/CancelButton.jsx";
 import Spinner from "../components/Spinner/Spinner.jsx";
 import CommitPicker from "../components/CommitPicker/CommitPicker.jsx";
 import { useRepositoryLookup } from "../hooks/useRepositoryLookup.js";
-import { MIN_COMMITS, MAX_COMMITS } from "../utils/commits.js";
+import { MIN_COMMITS, MAX_COMMITS, preselectCommits } from "../utils/commits.js";
 import {
   findNewUpdateAttempt,
+  getPageCommits,
   isValidUpdateReview,
   NO_NEW_UPDATE_MESSAGE,
   postJSON,
@@ -16,7 +17,6 @@ import {
   submitProjectUpdate,
 } from "../utils/projectSetup.js";
 import styles from "./NewProject.module.css";
-import watermark from "../assets/octocat-watermark.svg";
 
 const UNKNOWN_OUTCOME_MESSAGE =
   "We couldn't confirm whether the update was started. Your current results are unchanged. " +
@@ -41,6 +41,7 @@ const NewProject = (props) => {
   const reviewNoticeId = useId();
 
   const requestRef = useRef(null);
+  const pageCommitsCacheRef = useRef(new Map());
 
   const { repository, error: lookupError, lookup, reset } = useRepositoryLookup();
   const [step, setStep] = useState(review ? "setup" : "url"); // "url" | "setup" | "creating"
@@ -49,8 +50,14 @@ const NewProject = (props) => {
   const [pages, setPages] = useState(() => review ? [...review.pages] : []);
   const [pagePath, setPagePath] = useState(review?.pagePath || "");
   const [commits, setCommits] = useState(() => review ? [...review.commits] : []);
+  const [pageCommits, setPageCommits] = useState(() => review ? [...review.commits] : []);
   const [selectedIds, setSelectedIds] = useState(() => review ? [...review.selectedIds] : []);
+  const [defaultSelectedIds, setDefaultSelectedIds] = useState(
+    () => review ? [...review.selectedIds] : []
+  );
+  const [isAiAutoSelectRequested, setIsAiAutoSelectRequested] = useState(false);
   const [isChecking, setIsChecking] = useState(false);
+  const [isLoadingPageCommits, setIsLoadingPageCommits] = useState(false);
   const [error, setError] = useState("");
   // Update review only: "reviewing" | "saving" | "unconfirmed" | "checking".
   // "unconfirmed" means the update request may or may not have reached the server.
@@ -64,16 +71,20 @@ const NewProject = (props) => {
 
   const displayedError = error || lookupError;
 
+  const hasValidCommitChoice = isAiAutoSelectRequested
+    ? pageCommits.length > MAX_COMMITS
+    : selectedIds.length >= MIN_COMMITS && selectedIds.length <= MAX_COMMITS;
   const canSubmit =
     title.trim().length > 0 &&
     pages.includes(pagePath) &&
-    selectedIds.length >= MIN_COMMITS &&
-    selectedIds.length <= MAX_COMMITS;
+    !isLoadingPageCommits &&
+    hasValidCommitChoice;
 
   async function handleUrlSubmit(event) {
     event.preventDefault();
     if (isUpdateReview || requestRef.current) return;
 
+    pageCommitsCacheRef.current.clear();
     const controller = new AbortController();
     requestRef.current = controller;
     setIsChecking(true);
@@ -87,11 +98,25 @@ const NewProject = (props) => {
 
       if (controller.signal.aborted) return;
 
+      const pageCommits = await getPageCommits(
+        repo.url,
+        setup.pagePath,
+        setup.commits[setup.commits.length - 1].sha,
+        setup.commits,
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+
+      const defaultIds = preselectCommits(pageCommits);
+      pageCommitsCacheRef.current.set(setup.pagePath, pageCommits);
       setTitle(repo.name);
       setPages(setup.pages);
       setPagePath(setup.pagePath);
       setCommits(setup.commits);
-      setSelectedIds(setup.selectedIds);
+      setPageCommits(pageCommits);
+      setDefaultSelectedIds(defaultIds);
+      setSelectedIds(defaultIds);
+      setIsAiAutoSelectRequested(false);
       setStep("setup");
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -100,6 +125,60 @@ const NewProject = (props) => {
     } finally {
       if (requestRef.current === controller) requestRef.current = null;
       if (!controller.signal.aborted) setIsChecking(false);
+    }
+  }
+
+  async function handlePageChange(event) {
+    const nextPagePath = event.target.value;
+    if (isUpdateReview) {
+      setPagePath(nextPagePath);
+      return;
+    }
+    if (nextPagePath === pagePath || requestRef.current) return;
+
+    const cachedPageCommits = pageCommitsCacheRef.current.get(nextPagePath);
+    if (cachedPageCommits) {
+      const defaultIds = preselectCommits(cachedPageCommits);
+      setPagePath(nextPagePath);
+      setPageCommits(cachedPageCommits);
+      setDefaultSelectedIds(defaultIds);
+      setSelectedIds(defaultIds);
+      setIsAiAutoSelectRequested(false);
+      setError("");
+      return;
+    }
+
+    const previousPagePath = pagePath;
+    const controller = new AbortController();
+    requestRef.current = controller;
+    setPagePath(nextPagePath);
+    setIsLoadingPageCommits(true);
+    setError("");
+
+    try {
+      const nextPageCommits = await getPageCommits(
+        repository.url,
+        nextPagePath,
+        commits[commits.length - 1].sha,
+        commits,
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+
+      pageCommitsCacheRef.current.set(nextPagePath, nextPageCommits);
+      const defaultIds = preselectCommits(nextPageCommits);
+      setPageCommits(nextPageCommits);
+      setDefaultSelectedIds(defaultIds);
+      setSelectedIds(defaultIds);
+      setIsAiAutoSelectRequested(false);
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setPagePath(previousPagePath);
+        setError(err.message || "Could not load commits for this page.");
+      }
+    } finally {
+      if (requestRef.current === controller) requestRef.current = null;
+      if (!controller.signal.aborted) setIsLoadingPageCommits(false);
     }
   }
 
@@ -120,13 +199,18 @@ const NewProject = (props) => {
           url: repository.url,
           name: title.trim(),
           page_path: pagePath,
-          commit_shas: selectedIds,
+          auto_select_commits: isAiAutoSelectRequested,
+          ...(isAiAutoSelectRequested ? {} : { commit_shas: selectedIds }),
         },
         controller.signal
       );
 
       if (!controller.signal.aborted) {
-        navigate("/projects/" + result.project_id + "/timeline");
+        navigate(
+          isAiAutoSelectRequested
+            ? "/gallery"
+            : "/projects/" + result.project_id + "/timeline"
+        );
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -136,6 +220,13 @@ const NewProject = (props) => {
     } finally {
       if (requestRef.current === controller) requestRef.current = null;
     }
+  }
+
+  function handleAiCommitSelection() {
+    if (isUpdateReview || pageCommits.length <= MAX_COMMITS || isLoadingPageCommits) return;
+
+    setIsAiAutoSelectRequested(true);
+    setError("");
   }
 
   // Save update is the confirmation. The request is sent once and never retried automatically.
@@ -231,13 +322,6 @@ const NewProject = (props) => {
     return (
       <PageLayout width="full">
         <div className={styles.page}>
-          <img
-            className={styles.watermark}
-            src={watermark}
-            alt=""
-            aria-hidden="true"
-          />
-
           <div className={styles.creating} role="status">
             <h1 className={styles.creatingTitle}>Creating project</h1>
             <Spinner size={56} label="Creating project" />
@@ -249,16 +333,27 @@ const NewProject = (props) => {
 
   // The read-only URL on the setup step is "click to change": it returns to step 1 with the URL kept.
   function changeUrl() {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setSelectedIds([]);
+    setDefaultSelectedIds([]);
+    setPageCommits([]);
+    pageCommitsCacheRef.current.clear();
+    setIsAiAutoSelectRequested(false);
+    setIsLoadingPageCommits(false);
     reset();
     setStep("url");
+  }
+
+  function undoAiCommitSelection() {
+    setSelectedIds([...defaultSelectedIds]);
+    setIsAiAutoSelectRequested(false);
   }
 
   if (step === "creating") {
     return (
       <PageLayout width="full">
         <div className={styles.page}>
-          {/* decorative background mark, clipped by the right edge of the page */}
-          <img className={styles.watermark} src={watermark} alt="" aria-hidden="true" />
           <div className={styles.creating} role="status">
             <h1 className={styles.creatingTitle}>Creating Timeline</h1>
             <Spinner size={56} label="Creating timeline" />
@@ -312,8 +407,8 @@ const NewProject = (props) => {
               id={pageId}
               className={styles.input}
               value={pagePath}
-              onChange={(event) => setPagePath(event.target.value)}
-              disabled={isLocked}
+              onChange={handlePageChange}
+              disabled={isLocked || isLoadingPageCommits}
               required
             >
               {pages.map((path) => (
@@ -324,11 +419,11 @@ const NewProject = (props) => {
             </select>
           </div>
 
-          {isUpdateReview ? (
+          {isUpdateReview && (
             <p id={reviewNoticeId}>
               Saving starts a new analysis of the selected commits. Your current results stay visible until it succeeds.
             </p>
-          ) : <p>Screenshots will appear after you create the project.</p>}
+          )}
 
           {isSaving && (
             <p role="status">
@@ -339,9 +434,20 @@ const NewProject = (props) => {
 
           {/* While saving or unconfirmed the selection is locked, so it matches what was sent. */}
           <CommitPicker
-            commits={commits}
+            commits={pageCommits}
             selectedIds={selectedIds}
-            onChange={(ids) => { if (!isLocked) setSelectedIds(ids); }}
+            onChange={(ids) => {
+              if (!isLocked && !isAiAutoSelectRequested) setSelectedIds(ids);
+            }}
+            disabled={isLocked || isLoadingPageCommits || isAiAutoSelectRequested}
+            aiSelectionPending={isAiAutoSelectRequested}
+            loading={isLoadingPageCommits}
+            onAiSelect={
+              !isUpdateReview && pageCommits.length > MAX_COMMITS && !isAiAutoSelectRequested
+                ? handleAiCommitSelection
+                : undefined
+            }
+            onUndoAiSelection={isAiAutoSelectRequested ? undoAiCommitSelection : undefined}
           />
 
           {displayedError && (

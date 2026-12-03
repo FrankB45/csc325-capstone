@@ -11,7 +11,7 @@ const Pager = ({ pageCount, page, onChange }) => (
       disabled={page === 0}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M6 5v14M19 6l-6 6 6 6M13 6l-6 6 6 6" />
+        <path d="M4 5h2v14H4zM14 5l-7 7 7 7zM21 5l-7 7 7 7z" />
       </svg>
     </button>
     <button
@@ -22,7 +22,7 @@ const Pager = ({ pageCount, page, onChange }) => (
       disabled={page === 0}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="m15 5-7 7 7 7" />
+        <path d="m16 5-8 7 8 7z" />
       </svg>
     </button>
     {Array.from({ length: pageCount }, (_, i) => (
@@ -43,7 +43,7 @@ const Pager = ({ pageCount, page, onChange }) => (
       disabled={page === pageCount - 1}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="m9 5 7 7-7 7" />
+        <path d="m8 5 8 7-8 7z" />
       </svg>
     </button>
     <button
@@ -54,7 +54,7 @@ const Pager = ({ pageCount, page, onChange }) => (
       disabled={page === pageCount - 1}
     >
       <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M18 5v14M5 6l6 6-6 6m6-12 6 6-6 6" />
+        <path d="M18 5h2v14h-2zM3 5l7 7-7 7zM10 5l7 7-7 7z" />
       </svg>
     </button>
   </nav>

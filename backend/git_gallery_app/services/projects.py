@@ -5,6 +5,15 @@ from django.conf import settings
 import shutil
 
 
+def _selection_pending(job):
+    return bool(
+        job
+        and job.auto_select_commits
+        and not job.captures
+        and job.status in (Job.Status.QUEUED, Job.Status.PROCESSING)
+    )
+
+
 def select_project_jobs(jobs):
     """Return the active job and latest update; jobs must be ordered newest first."""
     if not jobs:
@@ -47,6 +56,7 @@ def _update_attempt_summary(job):
         "snapshot_id": str(job.repo_snapshot_id),
         "page_path": job.page_path,
         "status": job.status,
+        "selection_pending": _selection_pending(job),
         "error_message": job.error_message,
         "created_at": job.created_at,
         "completed_at": job.completed_at,
@@ -143,6 +153,7 @@ def get_project_details(project):
         "default_page": snapshot.default_page or job.page_path,
         "available_pages": available_pages,
         "status": job.status,
+        "selection_pending": _selection_pending(job),
         "error_message": job.error_message,
         "created_at": job.created_at,
         "completed_at": job.completed_at,
@@ -233,6 +244,7 @@ def _project_summary(project, job):
         "job_id": str(job.pk) if job else None,
         "updated_at": max(activity_times),
         "status": job.status if job else None,
+        "selection_pending": _selection_pending(job),
         "page_path": job.page_path if job else None,
         "progress": {
             "total": len(captures),

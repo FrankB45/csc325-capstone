@@ -1,10 +1,29 @@
+from collections.abc import Callable
 from urllib.parse import quote, urlparse
 import os
 import re
+import time
 
 import requests
 
 MAX_HISTORY_COMMITS = 50
+GITHUB_REQUEST_ATTEMPTS = 5
+GITHUB_RETRY_BASE_SECONDS = 0.5
+VISUAL_FILE_EXTENSIONS = (
+    ".html", ".htm", ".css", ".js", ".mjs", ".jsx", ".tsx",
+    ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif",
+)
+
+
+def _github_get(url: str, **kwargs):
+    for attempt in range(GITHUB_REQUEST_ATTEMPTS):
+        try:
+            return requests.get(url, **kwargs)
+        except requests.exceptions.SSLError:
+            if attempt == GITHUB_REQUEST_ATTEMPTS - 1:
+                raise
+            time.sleep(GITHUB_RETRY_BASE_SECONDS * (2 ** attempt))
+
 
 def github_headers() -> dict[str, str]:
     headers = {
@@ -48,7 +67,7 @@ def get_repository_information(repo_url: str) -> dict:
         f"{owner}/{repo}"
     )
 
-    response = requests.get(
+    response = _github_get(
         api_url,
         headers=github_headers(),
         timeout=10,
@@ -83,7 +102,7 @@ def get_commit_history(
     if ref is not None:
         params["sha"] = ref
 
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{owner}/{repo}/commits",
         headers=github_headers(),
         params=params,
@@ -127,7 +146,7 @@ def get_commit_shas_for_path(
         raise ValueError("Expected a non-empty repository path.")
 
     owner, repo = parse_github_url(repo_url)
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{quote(owner, safe='')}/"
         f"{quote(repo, safe='')}/commits",
         headers=github_headers(),
@@ -162,7 +181,7 @@ def get_commit_file_changes(repo_url: str, commit_sha: str) -> dict[str, str]:
         raise ValueError("Expected a full commit SHA.")
 
     owner, repo = parse_github_url(repo_url)
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{quote(owner, safe='')}/"
         f"{quote(repo, safe='')}/commits/{commit_sha}",
         headers=github_headers(),
@@ -190,6 +209,108 @@ def get_commit_file_changes(repo_url: str, commit_sha: str) -> dict[str, str]:
         changes[filename] = status
 
     return changes
+
+
+def get_page_change_shas(
+    repo_url: str,
+    page_path: str,
+    *,
+    ref: str,
+    heartbeat: Callable[[], None] | None = None,
+) -> set[str]:
+    """Return commits that added, modified, or renamed a page in the pinned history."""
+    path_shas = get_commit_shas_for_path(repo_url, page_path, ref=ref)
+    changed_shas = set()
+    for sha in path_shas:
+        status = get_commit_file_changes(repo_url, sha).get(page_path)
+        if status in ("added", "modified", "renamed"):
+            changed_shas.add(sha)
+        if heartbeat is not None:
+            heartbeat()
+    return changed_shas
+
+
+def get_commit_visual_changes(
+    repo_url: str,
+    commit_sha: str,
+    *,
+    page_path: str | None = None,
+) -> dict:
+    """Return bounded file-change metadata used to estimate visual impact."""
+    if not isinstance(commit_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", commit_sha):
+        raise ValueError("Expected a full commit SHA.")
+
+    owner, repo = parse_github_url(repo_url)
+    response = _github_get(
+        f"https://api.github.com/repos/{quote(owner, safe='')}/"
+        f"{quote(repo, safe='')}/commits/{commit_sha}",
+        headers=github_headers(),
+        timeout=10,
+    )
+    response.raise_for_status()
+    data = response.json()
+
+    if not isinstance(data, dict) or not isinstance(data.get("files"), list):
+        raise ValueError("GitHub returned an incomplete commit file listing.")
+
+    files = []
+    additions = 0
+    deletions = 0
+    page_changed = False
+    for item in data["files"]:
+        if not isinstance(item, dict):
+            raise ValueError("GitHub returned a malformed changed file.")
+
+        filename = item.get("filename")
+        status = item.get("status")
+        file_additions = item.get("additions")
+        file_deletions = item.get("deletions")
+        changes = item.get("changes")
+        if (
+            not isinstance(filename, str)
+            or not filename
+            or status not in ("added", "modified", "removed", "renamed")
+            or not isinstance(file_additions, int)
+            or not isinstance(file_deletions, int)
+            or not isinstance(changes, int)
+        ):
+            raise ValueError("GitHub returned malformed changed-file details.")
+
+        additions += file_additions
+        deletions += file_deletions
+        if (
+            filename == page_path
+            and status in ("added", "modified", "renamed")
+        ):
+            page_changed = True
+        files.append({
+            "path": filename[:200],
+            "status": status,
+            "additions": file_additions,
+            "deletions": file_deletions,
+            "changes": changes,
+        })
+
+    visual_files = [
+        item for item in files
+        if item["path"].lower().endswith(VISUAL_FILE_EXTENSIONS)
+    ]
+    visual_additions = sum(item["additions"] for item in visual_files)
+    visual_deletions = sum(item["deletions"] for item in visual_files)
+    visual_files.sort(key=lambda item: (-item["changes"], item["path"]))
+    files.sort(key=lambda item: (-item["changes"], item["path"]))
+    result = {
+        "files_changed": len(files),
+        "additions": additions,
+        "deletions": deletions,
+        "visual_files_changed": len(visual_files),
+        "visual_additions": visual_additions,
+        "visual_deletions": visual_deletions,
+        "files": (visual_files or files)[:8],
+    }
+    if page_path is not None:
+        result["page_changed"] = page_changed
+    return result
 
 
 def check_repository_history(repo_url: str) -> dict:
@@ -263,7 +384,7 @@ def _count_default_branch_commits(owner: str, repo: str, default_branch: str) ->
     history_reference = default_branch
 
     while True:
-        response = requests.get(
+        response = _github_get(
             api_url,
             headers=github_headers(),
             params={
@@ -412,7 +533,7 @@ def _get_default_branch_tree_sha(owner: str, repo: str, default_branch: str) -> 
     """Resolve the branch to a fixed tree before listing its files."""
     # The heads/ prefix identifies the branch even if a tag has the same name.
     branch_reference = quote(f"heads/{default_branch}", safe="")
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{owner}/{repo}/commits/{branch_reference}",
         headers=github_headers(),
         timeout=10,
@@ -433,7 +554,7 @@ def _get_default_branch_tree_sha(owner: str, repo: str, default_branch: str) -> 
 
 def _list_html_page_paths(owner: str, repo: str, tree_sha: str) -> list[str]:
     """Return sorted candidate paths only when the entire tree listing is usable."""
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{owner}/{repo}/git/trees/{tree_sha}",
         headers=github_headers(),
         params={"recursive": "1"},
@@ -550,7 +671,7 @@ def get_branch_revision(repo_url: str, branch: str) -> dict:
     owner, repo = parse_github_url(repo_url)
     reference = quote(f"heads/{branch}", safe="")
 
-    response = requests.get(
+    response = _github_get(
         f"https://api.github.com/repos/{owner}/{repo}/commits/{reference}",
         headers=github_headers(),
         timeout=10,

@@ -20,12 +20,12 @@
   border: none;
   border-radius: 50%;
   background: transparent;
-  color: var(--color-navy);
+  color: var(--color-coral);
   cursor: pointer;
   transition: background-color 200ms, color 200ms;
 }
-.control svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.control:hover:not(:disabled) { background: var(--color-light-purple); }
+.control svg { width: 20px; height: 20px; fill: currentColor; }
+.control:hover:not(:disabled) { background: rgba(255, 117, 81, 0.14); }
 .control:focus-visible { outline: 2px solid var(--color-indigo); outline-offset: 2px; }
 .control:disabled { opacity: 0.35; cursor: default; }
 .dot {

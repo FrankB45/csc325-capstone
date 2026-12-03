@@ -7,7 +7,9 @@ import requests
 from ..services.github import (
     check_repository_history,
     get_commit_file_changes,
+    get_commit_visual_changes,
     get_commit_shas_for_path,
+    get_page_change_shas,
     get_repository_information,
 )
 class RepositoryHistoryTests(TestCase):
@@ -105,6 +107,63 @@ class RepositoryHistoryTests(TestCase):
         with self.assertRaisesRegex(ValueError, "incomplete commit file listing"):
             get_commit_file_changes(self.repo_url, "a" * 40)
 
+    def test_get_commit_visual_changes_prioritizes_website_files_and_reports_churn(self):
+        commit_sha = "c" * 40
+        self.mock_get.side_effect = [self.make_response({
+            "files": [
+                {
+                    "filename": "docs/guide.md",
+                    "status": "modified",
+                    "additions": 100,
+                    "deletions": 5,
+                    "changes": 105,
+                },
+                {
+                    "filename": "assets/hero.svg",
+                    "status": "modified",
+                    "additions": 12,
+                    "deletions": 3,
+                    "changes": 15,
+                },
+            ],
+        })]
+
+        changes = get_commit_visual_changes(self.repo_url, commit_sha)
+
+        self.assertEqual(changes["files_changed"], 2)
+        self.assertEqual(changes["additions"], 112)
+        self.assertEqual(changes["deletions"], 8)
+        self.assertEqual(changes["visual_files_changed"], 1)
+        self.assertEqual(changes["visual_additions"], 12)
+        self.assertEqual(changes["visual_deletions"], 3)
+        self.assertEqual([item["path"] for item in changes["files"]], ["assets/hero.svg"])
+
+    def test_get_commit_visual_changes_reports_selected_page_status(self):
+        for status, expected in (
+            ("added", True),
+            ("modified", True),
+            ("renamed", True),
+            ("removed", False),
+        ):
+            with self.subTest(status=status):
+                self.mock_get.side_effect = [self.make_response({
+                    "files": [{
+                        "filename": "index.html",
+                        "status": status,
+                        "additions": 1,
+                        "deletions": 0,
+                        "changes": 1,
+                    }],
+                })]
+
+                changes = get_commit_visual_changes(
+                    self.repo_url,
+                    "c" * 40,
+                    page_path="index.html",
+                )
+
+                self.assertEqual(changes["page_changed"], expected)
+
     def test_get_commit_shas_for_path_uses_snapshot_ref(self):
         snapshot_sha = "b" * 40
         commit_sha = "a" * 40
@@ -122,6 +181,67 @@ class RepositoryHistoryTests(TestCase):
             "sha": snapshot_sha,
             "per_page": 51,
         })
+
+    @patch("git_gallery_app.services.github.time.sleep")
+    def test_github_get_retries_transient_ssl_errors(self, sleep):
+        commit_sha = "a" * 40
+        self.mock_get.side_effect = [
+            requests.exceptions.SSLError("unexpected TLS EOF"),
+            self.make_response([{"sha": commit_sha}]),
+        ]
+
+        shas = get_commit_shas_for_path(
+            self.repo_url,
+            "index.html",
+            ref="b" * 40,
+        )
+
+        self.assertEqual(shas, {commit_sha})
+        self.assertEqual(self.mock_get.call_count, 2)
+        sleep.assert_called_once_with(0.5)
+
+    @patch("git_gallery_app.services.github.time.sleep")
+    def test_github_get_stops_after_bounded_transient_failures(self, sleep):
+        self.mock_get.side_effect = requests.exceptions.SSLError("unexpected TLS EOF")
+
+        with self.assertRaises(requests.exceptions.SSLError):
+            get_commit_shas_for_path(
+                self.repo_url,
+                "index.html",
+                ref="b" * 40,
+            )
+
+        self.assertEqual(self.mock_get.call_count, 5)
+        self.assertEqual(
+            [call.args[0] for call in sleep.call_args_list],
+            [0.5, 1.0, 2.0, 4.0],
+        )
+
+    @patch("git_gallery_app.services.github.get_commit_file_changes")
+    @patch("git_gallery_app.services.github.get_commit_shas_for_path")
+    def test_get_page_change_shas_keeps_add_modify_and_rename(
+        self, get_path_shas, get_file_changes
+    ):
+        shas = [f"{index:040x}" for index in range(4)]
+        get_path_shas.return_value = set(shas)
+        statuses = dict(zip(shas, ("added", "modified", "renamed", "removed")))
+        get_file_changes.side_effect = lambda _url, sha: {
+            "pages/about.html": statuses[sha]
+        }
+
+        selected = get_page_change_shas(
+            self.repo_url,
+            "pages/about.html",
+            ref="f" * 40,
+        )
+
+        self.assertEqual(selected, set(shas[:3]))
+        get_path_shas.assert_called_once_with(
+            self.repo_url,
+            "pages/about.html",
+            ref="f" * 40,
+        )
+        self.assertEqual(get_file_changes.call_count, 4)
 
     def test_fifty_commits_without_a_next_page_passes(self):
         result = self.check_history(self.make_response(self.make_commits(50)))
@@ -233,10 +353,15 @@ class RepositoryHistoryTests(TestCase):
         self.assertEqual(result["history_status"], "unavailable")
         self.assertNotIn("commit_count", result)
 
+
     def test_timeout_and_connection_failure_are_unavailable(self):
         for error in (requests.Timeout(), requests.ConnectionError()):
             with self.subTest(error=type(error).__name__):
-                result = self.check_history(error)
+                self.mock_get.side_effect = [
+                    self.make_response(self.repository_data),
+                    error,
+                ]
+                result = check_repository_history(self.repo_url)
 
                 self.assertEqual(result["history_status"], "unavailable")
                 self.assertIn("Try again", result["reason"])

@@ -620,6 +620,31 @@ class ProjectUpdateTests(APITransactionTestCase):
         self.assertIsNone(details["update_attempt"])
         self.assert_original_preserved()
 
+    def test_ai_selection_decision_is_saved_for_the_worker(self):
+        payload = self.update_payload()
+        del payload["project_id"]
+        del payload["source_job_id"]
+        del payload["commit_shas"]
+        payload["auto_select_commits"] = True
+
+        response = self.client.post("/api/analyses/", payload, format="json")
+
+        self.assertEqual(response.status_code, 202, response.data)
+        job = Job.objects.get(pk=ObjectId(response.data["job_id"]))
+        self.assertTrue(job.auto_select_commits)
+        self.assertEqual(job.captures, [])
+        self.assertEqual(response.data["auto_select_commits"], True)
+
+        details = self.client.get(f"/api/projects/{job.repo_snapshot.project_id}/").data
+        self.assertTrue(details["analysis"]["selection_pending"])
+        summaries = self.client.get("/api/projects/").data["projects"]
+        summary = next(
+            project for project in summaries
+            if project["id"] == str(job.repo_snapshot.project_id)
+        )
+        self.assertTrue(summary["selection_pending"])
+        self.assertEqual(summary["progress"]["total"], 0)
+
     def test_initial_analysis_display_is_preserved_for_ordinary_projects(self):
         cases = [
             (Job.Status.QUEUED, [Capture.Status.PENDING] * 2),
