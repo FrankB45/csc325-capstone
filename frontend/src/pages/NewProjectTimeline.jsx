@@ -417,7 +417,9 @@ const selectedPage =
   const isStatusStale = Boolean(loadError);
   const syncBlocked = analysisRunning || candidateRunning || isUpdateUnresolved || isStatusStale;
   const unfinishedUpdate =
-    isCandidateAttempt(analysis.job_id, updateAttempt) && !candidateRunning
+    isCandidateAttempt(analysis.job_id, updateAttempt)
+    && updateAttempt.snapshot_id !== analysis.snapshot_id
+    && !candidateRunning
       ? describeUnfinishedUpdate(updateAttempt)
       : null;
   const showUpdated = watchedJobId !== null && analysis.job_id === watchedJobId;

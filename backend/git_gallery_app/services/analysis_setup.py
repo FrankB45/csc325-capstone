@@ -3,6 +3,7 @@ import requests
 
 from bson import ObjectId
 from bson.errors import InvalidId
+from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
 from ..commit_selection import validate_selection
@@ -204,6 +205,18 @@ def start_page_analysis(source_job_id, page_path):
     if page_path == source_job.page_path:
         raise AnalysisSetupError("The selected page is already displayed.")
 
+    # Prefer the original successful timeline if older page switches left duplicates.
+    page_jobs = [
+        job for job in reversed(jobs)
+        if job.repo_snapshot_id == snapshot.pk and job.page_path == page_path
+    ]
+    for status in (Job.Status.COMPLETE, Job.Status.PARTIALLY_COMPLETE, Job.Status.FAILED):
+        saved_job = next((job for job in page_jobs if job.status == status), None)
+        if saved_job is not None:
+            saved_job.last_selected_at = timezone.now()
+            saved_job.save(update_fields=["last_selected_at"])
+            return saved_job, False
+
     baseline_job = (
         Job.objects.filter(repo_snapshot=snapshot)
         .order_by("created_at", "pk")
@@ -252,6 +265,6 @@ def start_page_analysis(source_job_id, page_path):
         )
 
     try:
-        return create_job(snapshot, page_path, selected_commit_shas)
+        return create_job(snapshot, page_path, selected_commit_shas), True
     except ValueError as error:
         raise AnalysisSetupError(str(error))

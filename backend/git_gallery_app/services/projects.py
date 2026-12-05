@@ -41,6 +41,19 @@ def select_project_jobs(jobs):
         # A terminal job on the same snapshot is a recapture of another HTML page.
         active_job = newest_job
 
+    # A reopened page stays visible until a newer analysis on this snapshot takes over.
+    selected_job = max(
+        (
+            job for job in jobs
+            if job.repo_snapshot_id == active_job.repo_snapshot_id
+            and job.last_selected_at is not None
+        ),
+        key=lambda job: (job.last_selected_at, job.pk),
+        default=None,
+    )
+    if selected_job is not None and selected_job.last_selected_at > active_job.created_at:
+        active_job = selected_job
+
     latest_update = jobs[0] if len(jobs) > 1 else None
     return active_job, latest_update
 
@@ -242,6 +255,7 @@ def _project_summary(project, job):
         "repository_owner": repository_owner,
         "repository_name": repository_name,
         "job_id": str(job.pk) if job else None,
+        "snapshot_id": str(job.repo_snapshot_id) if job else None,
         "updated_at": max(activity_times),
         "status": job.status if job else None,
         "selection_pending": _selection_pending(job),
