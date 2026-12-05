@@ -1,0 +1,9 @@
+{
+  "name": "csc325-capstone",
+  "deploy": {
+    "install": "npm install",
+    "build": "npm run build",
+    "output_directory": "dist"
+  },
+  "spa_fallback": "/index.html"
+}
