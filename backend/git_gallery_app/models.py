@@ -131,6 +131,7 @@ class Job(models.Model):
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
+    last_selected_at = models.DateTimeField(null=True, blank=True)
     
     started_at = models.DateTimeField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)

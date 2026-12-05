@@ -133,6 +133,7 @@ const ProjectCard = ({ project, onDelete }) => {
           </p>
         )}
         {isCandidateAttempt(project.job_id, project.update_attempt) &&
+          project.update_attempt.snapshot_id !== project.snapshot_id &&
           !isUpdateInProgress(project.update_attempt) && (
             <p className={styles.meta}>Latest update did not replace these results.</p>
           )}

@@ -237,7 +237,7 @@ def create_page_analysis(request, job_id):
     serializer.is_valid(raise_exception=True)
 
     try:
-        job = start_page_analysis(job_id, serializer.validated_data["page_path"])
+        job, created = start_page_analysis(job_id, serializer.validated_data["page_path"])
     except AnalysisSetupError as error:
         return Response({"error": str(error)}, status=error.status_code)
     except ValidationError as error:
@@ -251,7 +251,7 @@ def create_page_analysis(request, job_id):
             "status": job.status,
             "total_captures": len(job.captures),
         },
-        status=202,
+        status=202 if created else 200,
     )
 
 

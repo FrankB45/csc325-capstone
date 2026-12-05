@@ -435,12 +435,10 @@ class ProjectUpdateTests(APITransactionTestCase):
         self.original_snapshot.save(update_fields=["available_pages"])
         self.github_mocks["get_commit_shas_for_path"].side_effect = [
             {self.old_shas[1]},
-            {self.old_shas[0]},
             set(),
         ]
         self.github_mocks["get_commit_file_changes"].side_effect = [
             {"pages/about.html": "modified"},
-            {"index.html": "modified"},
         ]
 
         response = self.client.post(
@@ -476,22 +474,25 @@ class ProjectUpdateTests(APITransactionTestCase):
             {"page_path": "index.html"},
             format="json",
         )
-        self.assertEqual(index_response.status_code, 202, index_response.data)
-        index_job = Job.objects.get(pk=ObjectId(index_response.data["job_id"]))
+        self.assertEqual(index_response.status_code, 200, index_response.data)
+        self.assertEqual(index_response.data["job_id"], str(self.original_job.pk))
+        self.assertEqual(Job.objects.count(), 2)
+        details, _ = self.assert_active_job(self.original_job)
         self.assertEqual(
-            [capture.commit_sha for capture in index_job.captures],
-            [self.old_shas[0]],
+            details["analysis"]["commits"],
+            self.original_details["analysis"]["commits"],
         )
-        self.set_outcome(index_job, Job.Status.COMPLETE, [Capture.Status.COMPLETE])
+        self.assertEqual(self.github_mocks["get_commit_shas_for_path"].call_count, 1)
+        self.assertEqual(self.github_mocks["get_commit_file_changes"].call_count, 1)
 
         no_changes = self.client.post(
-            f"/api/jobs/{index_job.pk}/pages/",
+            f"/api/jobs/{self.original_job.pk}/pages/",
             {"page_path": "work.html"},
             format="json",
         )
         self.assertEqual(no_changes.status_code, 400)
         self.assertIn("No selected commits changed", no_changes.data["error"])
-        self.assertEqual(Job.objects.count(), 3)
+        self.assertEqual(Job.objects.count(), 2)
 
     def test_page_switch_rejects_unavailable_pages_and_busy_projects(self):
         self.original_snapshot.available_pages = ["index.html", "about.html"]
