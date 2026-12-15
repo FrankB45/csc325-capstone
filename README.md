@@ -118,6 +118,55 @@ verified worker PR run passed all 190 tests. We also manually tested
 analysis submission and background processing, confirming that a job
 completed with 10 successful captures and 10 saved PNG files.
 
+## AI Use Statement — Sprint 3
+
+We used Codex throughout Sprint 3 to assist with brainstorming,
+implementation, debugging, testing, and documentation. AI was
+particularly helpful in understanding how to integrate the OpenAI API
+into our existing backend architecture, structure model responses,
+and develop an evaluation suite for our AI Compare feature.
+
+We also used AI to help review code, troubleshoot test failures,
+understand GitHub Actions configurations, refine our system prompt,
+and identify potential edge cases involving screenshot comparisons,
+invalid model responses, and unavailable Git diffs.
+
+### Reviews and Edits
+
+We reviewed AI-generated suggestions against our existing codebase,
+project requirements, and acceptance criteria. We modified or rejected
+suggestions that introduced unnecessary complexity or did not align
+with our intended implementation. We verified changes through automated
+tests, manual testing, and reviewing the results of our GitHub Actions
+workflows.
+
+### Examples
+
+- During the development of AI Compare, AI suggested additional image
+  processing and resizing functionality. We decided to simplify the
+  implementation by using the existing screenshots and validating
+  request sizes before submitting them to the model.
+
+- While developing our evaluation suite, we discovered that our
+  initial mocked evaluation could produce perfect scores without
+  actually evaluating the model's ability to identify visual changes.
+  We expanded the evaluation suite to include 25 test cases with
+  before and after screenshots, Git diffs, grading rubrics, and
+  recorded model responses.
+
+- When reviewing our evaluation logic, we found that keyword-based
+  grading could incorrectly accept inaccurate descriptions while
+  rejecting correct answers that used different wording. We revised
+  our approach to combine programmatic checks with an LLM judge.
+
+- AI helped us identify potential prompt injection risks involving
+  text embedded within repository screenshots. We refined our system
+  prompt to treat screenshot and repository content as untrusted data
+  and included a corresponding test case in our evaluation suite.
+
+The team remained responsible for the final implementation, design
+decisions, testing, and verification of AI-assisted contributions.
+
 ## Architecture 
 
 - Git Gallery will use a Client/Server architecture, with a React Frontend that communicates with a Django REST API.  
