@@ -1,6 +1,8 @@
 # Git Gallery 
 ## CSC325 - Group 2 Capstone
 
+Live Demo - [gitgallery.app](https://gitgallery.app)
+
 **Team Members:** Frank Baiata, Olena Fedochynska, Jordan Tisdol, Mariella Wood, Kailani Valladares
 
 ## Project Description
